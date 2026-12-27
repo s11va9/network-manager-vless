@@ -1,3 +1,12 @@
+network-manager-vless (0.9.0) unstable; urgency=medium
+
+  * Harden service startup, profile ownership, downloads and secret handling.
+  * Add Trojan and Shadowsocks, a GTK manager and optional nftables kill switch.
+  * Support explicit direct IP ranges and host names.
+  * Update the bundled Xray-core to 26.12.22 for amd64 and arm64.
+
+ -- NetworkManager-vless contributors <42666637+s11va9@users.noreply.github.com>  Sun, 27 Dec 2026 18:36:00 +0000
+
 network-manager-vless (0.6.0) unstable; urgency=medium
 
   * Build separate native packages for Ubuntu 24.04, Debian 13 and Fedora 44/45.

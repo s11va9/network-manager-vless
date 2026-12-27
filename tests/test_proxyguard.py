@@ -186,3 +186,12 @@ def test_vless_active(reality_server: VlessServer) -> None:
     assert vless_active(
         FakeClient(FakeActive(other, activated, vpn=True), FakeActive(vless, activated, vpn=True))
     )
+
+
+def test_mixed_local_and_remote_settings_are_left_alone(tmp_path: Path) -> None:
+    proxy = FakeProxy(**{**HAPP, "https.host": "proxy.example.org", "https.port": 3128})
+    guard, notes = _guard(tmp_path, proxy)
+    guard.set_vless_up(True)
+    guard.set_vless_up(False)
+    assert proxy.modes == []
+    assert notes == []

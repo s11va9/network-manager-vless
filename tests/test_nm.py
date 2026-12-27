@@ -232,6 +232,9 @@ def test_sync_add_update_remove(reality_server: VlessServer, xhttp_server: Vless
     rotated = dataclasses.replace(reality_server, uuid="00000000-0000-4000-8000-000000000000")
     report = sync_subscription(store, "s1", [rotated], owner="alice")
     assert report.updated == ["Reality"]
+    assert report.removed == []
+    assert len(report.pending) == 1
+    report = sync_subscription(store, "s1", [rotated], owner="alice", pending=report.pending)
     assert report.removed == ["XHTTP"]
     assert [r.get_id() for r in store.remotes] == ["Reality"]
 
@@ -271,39 +274,19 @@ def _unmarked_copy(server: VlessServer, timestamp: int = 0) -> NM.SimpleConnecti
     return copy
 
 
-def test_sync_adopts_profiles_that_lost_their_mark(
-    reality_server: VlessServer, xhttp_server: VlessServer
-) -> None:
+def test_sync_never_claims_unmarked_copies(reality_server: VlessServer) -> None:
     store = FakeStore()
     copies = [_unmarked_copy(reality_server, t) for t in (10, 30, 20)]
-    store.remotes.extend([*copies, _unmarked_copy(xhttp_server)])
-    manual = build_connection(dataclasses.replace(reality_server, name="My server"), owner=None)
-    store.remotes.append(manual)
-
+    store.remotes.extend(copies)
+    store.active = {copies[0].get_uuid()}
     report = sync_subscription(store, "s1", [reality_server], owner=None)
-    # The most recently used copy becomes the subscription profile, the others go.
-    assert report.added == []
-    assert report.updated == ["Reality"]
-    assert report.removed == ["Reality", "Reality"]
-    assert store.remotes == [copies[1], _find(store, "XHTTP"), manual]
-    assert subscription_of(copies[1]) == "s1"
-    assert subscription_of(manual) is None
-
+    assert report.added == ["Reality"]
+    assert not report.removed
+    assert all(subscription_of(remote) is None for remote in copies)
     report = sync_subscription(store, "s1", [reality_server], owner=None)
     assert report.unchanged == ["Reality"]
-    assert len(store.remotes) == 3
-
-
-def test_sync_keeps_the_active_copy(reality_server: VlessServer) -> None:
-    store = FakeStore()
-    copies = [_unmarked_copy(reality_server, t) for t in (30, 10)]
-    store.remotes.extend(copies)
-    store.active = {copies[1].get_uuid()}
-
-    report = sync_subscription(store, "s1", [reality_server], owner=None)
-    assert report.removed == ["Reality"]
-    assert store.remotes == [copies[1]]
-    assert subscription_of(copies[1]) == "s1"
+    assert not report.pending
+    assert len(store.remotes) == 4
 
 
 def test_sync_removes_duplicate_marked_profiles(reality_server: VlessServer) -> None:
@@ -314,6 +297,8 @@ def test_sync_removes_duplicate_marked_profiles(reality_server: VlessServer) -> 
 
     report = sync_subscription(store, "s1", [reality_server], owner=None)
     assert report.unchanged == ["Reality"]
+    assert report.pending == [store.remotes[1].get_uuid()]
+    report = sync_subscription(store, "s1", [reality_server], owner=None, pending=report.pending)
     assert report.removed == ["Reality"]
     assert len(store.remotes) == 1
 

@@ -71,11 +71,51 @@ def _run(args: list[str], stdin: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_stored_secret_answers_immediately() -> None:
-    """Regression: without a helper GNOME Shell never answered (25 s timeout)."""
-    result = _run(["--external-ui-mode", "-i"], REQUEST.replace("@FLAGS@", "0"))
+@pytest.mark.parametrize("interactive", [False, True])
+@pytest.mark.parametrize(
+    ("protocol", "key", "secret"),
+    [
+        ("vless", "uuid", TEST_UUID),
+        ("trojan", "password", " a=b%1\\x"),
+        ("shadowsocks", "password", "a/b+9="),
+    ],
+)
+def test_stored_secret_answers_immediately(
+    interactive: bool, protocol: str, key: str, secret: str
+) -> None:
+    """NM rejects an empty answer. Return only the supplied protocol-specific key."""
+    data = (
+        f"DATA_KEY=protocol\nDATA_VAL={protocol}\n\n"
+        f"DATA_KEY={key}-flags\nDATA_VAL=0\n\n"
+        f"SECRET_KEY={key}\nSECRET_VAL={secret}\n\n"
+        "SECRET_KEY=other\nSECRET_VAL=unrelated\n\nDONE\n\n"
+    )
+    args = ["--external-ui-mode"]
+    if interactive:
+        args.append("-i")
+    result = _run(args, data)
     assert result.returncode == 0
-    assert result.stdout == ""  # "every secret is stored"
+    answer = GLib.KeyFile.new()
+    answer.load_from_data(result.stdout, len(result.stdout.encode()), GLib.KeyFileFlags.NONE)
+    assert answer.get_string(key, "Value") == secret
+    assert not answer.get_boolean(key, "ShouldAsk")
+    assert answer.get_boolean(key, "IsSecret")
+    assert "unrelated" not in result.stdout
+    assert not result.stderr
+
+
+def test_auth_helper_does_not_read_or_echo_unrelated_secrets() -> None:
+    result = _run(["--external-ui-mode"], "SECRET_KEY=password\nSECRET_VAL=other\n\nDONE\n\n")
+    assert result.returncode == 0
+    assert not result.stdout
+    assert not result.stderr
+
+
+def test_reprompt_never_returns_old_value() -> None:
+    result = _run(["--external-ui-mode", "-r", "-i"], REQUEST.replace("@FLAGS@", "1"))
+    assert result.returncode == 0
+    assert "ShouldAsk=true" in result.stdout
+    assert TEST_UUID not in result.stdout + result.stderr
 
 
 def test_missing_agent_secret_is_asked_for() -> None:
@@ -87,4 +127,12 @@ def test_missing_agent_secret_is_asked_for() -> None:
 def test_old_style_protocol() -> None:
     result = _run([], REQUEST.replace("@FLAGS@", "0") + "QUIT\n\n")
     assert result.returncode == 0
-    assert result.stdout == "\n\n"
+    assert result.stdout == f"uuid\n{TEST_UUID}\n\n\n"
+
+
+def test_unknown_protocol_fails_cleanly() -> None:
+    result = _run(["--external-ui-mode", "-i"], "DATA_KEY=protocol\nDATA_VAL=unknown\n\nDONE\n\n")
+    assert result.returncode == 1
+    assert not result.stdout
+    assert "unsupported VPN protocol" in result.stderr
+    assert "Traceback" not in result.stderr

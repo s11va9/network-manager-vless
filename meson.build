@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 project('NetworkManager-vless',
-  version: '0.6.0',
+  version: '0.9.0',
   license: 'GPL-2.0-or-later',
   meson_version: '>= 1.1.0',
   default_options: ['c_std=gnu11', 'warning_level=2', 'werror=false'],
@@ -40,7 +40,8 @@ endif
 editor_opt = get_option('editor')
 libnm_dep = dependency('libnm', version: '>= 1.24', required: editor_opt)
 gtk4_dep = dependency('gtk4', version: '>= 4.6', required: editor_opt)
-build_editor = libnm_dep.found() and gtk4_dep.found() and add_languages('c', required: editor_opt)
+build_editor = libnm_dep.found() and gtk4_dep.found() and add_languages(
+  'c', native: false, required: editor_opt)
 
 nm_plugin_dir = prefix / get_option('libdir') / 'NetworkManager'
 libnm_section = ''
@@ -79,10 +80,29 @@ conf.set('BUNDLED_XRAY', bundled_xray_path)
 conf.set('LOCALEDIR', prefix / get_option('localedir'))
 conf.set('LIBNM_SECTION', libnm_section)
 
-install_subdir('src/nm_vless',
-  install_dir: pkgdatadir,
-  exclude_directories: ['__pycache__'],
-  exclude_files: ['_build_paths.py', '_build_paths.py.in'],
+# A build must never install local subscriptions, backups or development files.
+install_data(
+  'src/nm_vless/__init__.py',
+  'src/nm_vless/__main__.py',
+  'src/nm_vless/auth_dialog.py',
+  'src/nm_vless/buildinfo.py',
+  'src/nm_vless/cli.py',
+  'src/nm_vless/diagnostics.py',
+  'src/nm_vless/glibcompat.py',
+  'src/nm_vless/link.py',
+  'src/nm_vless/manager.py',
+  'src/nm_vless/nmclient.py',
+  'src/nm_vless/probe.py',
+  'src/nm_vless/proxyguard.py',
+  'src/nm_vless/routing.py',
+  'src/nm_vless/service.py',
+  'src/nm_vless/settings.py',
+  'src/nm_vless/subscription.py',
+  'src/nm_vless/sync.py',
+  'src/nm_vless/tun.py',
+  'src/nm_vless/vpnconfig.py',
+  'src/nm_vless/xray.py',
+  install_dir: pkgdatadir / 'nm_vless',
 )
 configure_file(
   input: 'src/nm_vless/_build_paths.py.in',
@@ -130,6 +150,7 @@ configure_file(
   configuration: conf,
   install_dir: user_unit_dir,
 )
+install_data('data/nm-vless.desktop', install_dir: get_option('datadir') / 'applications')
 install_data('data/nm-vless-subscriptions.timer', install_dir: user_unit_dir)
 install_data('data/nm-vless-service.conf', install_dir: get_option('dbus_policy_dir'))
 install_data('data/nm-vless.sysusers.conf', rename: 'nm-vless.conf', install_dir: sysusers_dir)

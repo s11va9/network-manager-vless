@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Authentication helper that secret agents run for VLESS connections.
+"""Authentication helper that secret agents run for Xray VPN connections.
 
 GNOME Shell and other secret agents start the helper named in the ``[GNOME]
 auth-dialog`` key of the plugin's .name file whenever NetworkManager asks them for
@@ -7,16 +7,16 @@ VPN secrets, for example when GNOME Settings opens a connection. Without a helpe
 GNOME Shell never answers and every request waits for NetworkManager's 25-second
 timeout.
 
-The user id is normally stored by NetworkManager (secret flags 0), so the helper
-answers "nothing to ask" immediately. It only asks for the id when it is owned by
-the agent or not saved, and is missing or has to be entered again.
+Only return the credential supplied by the calling agent for this protocol.
+GNOME Shell needs a non-empty VPN result for a stored secret. An empty response
+can make NetworkManager reject GetSecrets with NO_SECRETS even for flags 0.
 
 Protocols (see ``VPNRequestHandler`` in GNOME Shell's networkAgent.js):
 
 * input on stdin (see :func:`read_request`): ``DATA_KEY=``/``DATA_VAL=`` and
   ``SECRET_KEY=``/``SECRET_VAL=`` pairs, terminated by ``DONE``;
-* ``--external-ui-mode``: print a GKeyFile describing what to ask (empty output means
-  every secret is stored) and exit;
+* ``--external-ui-mode``: send a GKeyFile over the agent's private pipe. Return a
+  supplied value with ShouldAsk=false or ask interactively for a missing one;
 * otherwise: print ``key``/``value`` line pairs, then an empty line, and wait for
   ``QUIT`` on stdin.
 """
@@ -84,27 +84,36 @@ def read_request(lines: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
 
 def must_ask(data: Mapping[str, str], secrets: Mapping[str, str], *, reprompt: bool) -> bool:
     """Whether the user has to enter the user id."""
+    key = settings.secret_key(data)
     try:
-        flags = int(data.get(f"{settings.SECRET_UUID}-flags", "0") or 0)
+        flags = int(data.get(f"{key}-flags", "0") or 0)
     except ValueError:
         flags = 0
     if not flags & _ASK_FLAGS:
         return False  # stored by NetworkManager, never asked for
-    return reprompt or not secrets.get(settings.SECRET_UUID)
+    return reprompt or not secrets.get(key)
 
 
-def external_ui(name: str, current: str) -> str:
-    """GKeyFile that asks GNOME Shell to show a password dialog for the user id."""
+def external_ui(
+    name: str, current: str, key: str = settings.SECRET_UUID, *, ask: bool = True
+) -> str:
+    """Return one protocol-specific credential to GNOME Shell over the helper pipe."""
     keyfile = GLib.KeyFile()
     keyfile.set_integer(UI_GROUP, "Version", 2)
     keyfile.set_string(UI_GROUP, "Title", _("Authenticate VPN"))
     keyfile.set_string(
-        UI_GROUP, "Description", _("Enter the VLESS user ID for “{name}”.").format(name=name)
+        UI_GROUP,
+        "Description",
+        (
+            _("Enter the VLESS user ID for “{name}”.")
+            if key == settings.SECRET_UUID
+            else _("Enter the password for “{name}”.")
+        ).format(name=name),
     )
-    keyfile.set_string(settings.SECRET_UUID, "Value", current)
-    keyfile.set_string(settings.SECRET_UUID, "Label", _("User ID"))
-    keyfile.set_boolean(settings.SECRET_UUID, "IsSecret", True)
-    keyfile.set_boolean(settings.SECRET_UUID, "ShouldAsk", True)
+    keyfile.set_string(key, "Value", current)
+    keyfile.set_string(key, "Label", _("User ID") if key == settings.SECRET_UUID else _("Password"))
+    keyfile.set_boolean(key, "IsSecret", True)
+    keyfile.set_boolean(key, "ShouldAsk", ask)
     text, _length = keyfile.to_data()
     return str(text)
 
@@ -116,7 +125,7 @@ def _wait_for_quit() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="VLESS VPN authentication helper")
+    parser = argparse.ArgumentParser(description="Xray VPN authentication helper")
     parser.add_argument("-u", "--uuid", required=True, help="connection UUID")
     parser.add_argument("-n", "--name", required=True, help="connection name")
     parser.add_argument("-s", "--service", required=True, help="VPN service type")
@@ -128,11 +137,21 @@ def main(argv: list[str] | None = None) -> int:
 
     # Read the whole request first: the agent treats an early exit as an error.
     data, secrets = read_request(sys.stdin)
-    ask = must_ask(data, secrets, reprompt=args.reprompt)
+    try:
+        key = settings.secret_key(data)
+        ask = must_ask(data, secrets, reprompt=args.reprompt)
+    except settings.SettingsError:
+        print("nm-vless-auth-dialog: unsupported VPN protocol", file=sys.stderr)
+        return 1
 
+    current = secrets.get(key, "")
+    if current and (sys.stdout.isatty() or any(ch in current for ch in "\r\n\0")):
+        return 1
     if args.external_ui_mode:
         if ask and args.allow_interaction:
-            sys.stdout.write(external_ui(args.name, secrets.get(settings.SECRET_UUID, "")))
+            sys.stdout.write(external_ui(args.name, "", key))
+        elif current and not ask:
+            sys.stdout.write(external_ui(args.name, current, key, ask=False))
         return 0
 
     # Old-style agents (nm-applet) expect the helper to show its own window; the id
@@ -140,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     if ask:
         print("nm-vless-auth-dialog: interactive input needs --external-ui-mode", file=sys.stderr)
         return 1
+    if current:
+        sys.stdout.write(f"{key}\n{current}\n")
     sys.stdout.write("\n\n")
     sys.stdout.flush()
     _wait_for_quit()

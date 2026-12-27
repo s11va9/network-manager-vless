@@ -26,14 +26,14 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "S105", "S106", "S607", "E402"]
 # PyGObject requires the GI version to be pinned before importing from gi.repository.
-"src/nm_vless/{service,nmclient,vpnconfig,cli,auth_dialog,proxyguard,glibcompat}.py" = ["E402"]
+"src/nm_vless/{service,manager,nmclient,vpnconfig,cli,auth_dialog,proxyguard,glibcompat}.py" = ["E402"]
 
 [tool.ruff.format]
 quote-style = "double"
 
 [tool.mypy]
 python_version = "3.11"
-files = ["src", "tests", "build-aux/release_ci.py"]
+files = ["src", "tests", "build-aux/release_ci.py", "build-aux/check_secrets.py"]
 mypy_path = ["src", "build-aux"]
 strict = true
 warn_unreachable = true

@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Turn off another client's system proxy while a VLESS connection is up.
+"""Turn off another client's system proxy while an Xray VPN connection is up.
 
 Proxy clients such as Happ or v2rayN point the GNOME system proxy to their own local
 proxy (``127.0.0.1:…``). Browsers and most desktop applications then send their
-traffic to that proxy instead of through the routes, so it bypasses VLESS, or fails
+traffic to that proxy instead of through the routes, so it bypasses Xray VPN, or fails
 once the other client stops.
 
 ``nm-vless proxy-guard`` runs in the desktop session (``nm-vless-proxy-guard.service``).
-While a VLESS connection is active and the system proxy points to a loopback address,
-it sets ``org.gnome.system.proxy mode`` to ``'none'``; when no VLESS connection is
+While an Xray VPN connection is active and the system proxy points to a loopback address,
+it sets ``org.gnome.system.proxy mode`` to ``'none'``; when no Xray VPN connection is
 active any more, it restores the previous mode, unless the user changed it meanwhile.
 Only the mode is changed, so the proxy addresses stay as they were. The previous mode
 is kept in ``$XDG_STATE_HOME/nm-vless/system-proxy-mode``, so it is restored even if
@@ -40,7 +40,7 @@ LOG = logging.getLogger("nm-vless.proxy-guard")
 _ = translation().gettext
 
 SCHEMA: Final = "org.gnome.system.proxy"
-_KINDS: Final = ("http", "https", "socks")
+_KINDS: Final = ("http", "https", "socks", "ftp")
 _MODES: Final = frozenset({"none", "manual", "auto"})
 
 
@@ -91,7 +91,7 @@ def _default_state_path() -> Path:
 
 
 class ProxyGuard:
-    """Keeps a local system proxy off while VLESS is up; see the module documentation."""
+    """Keeps a local system proxy off while Xray VPN is up; see the module documentation."""
 
     def __init__(
         self,
@@ -109,8 +109,8 @@ class ProxyGuard:
             mode = self._state_path.read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             return None
-        except OSError as exc:
-            LOG.warning("cannot read %s: %s", self._state_path, exc)
+        except (OSError, UnicodeError):
+            LOG.warning("cannot read previous proxy state")
             return None
         return mode if mode in _MODES else None
 
@@ -123,7 +123,7 @@ class ProxyGuard:
 
     def set_vless_up(self, up: bool) -> None:
         if up != self._vless_up:
-            LOG.info("VLESS is %s", "connected" if up else "disconnected")
+            LOG.info("Xray VPN is %s", "connected" if up else "disconnected")
         self._vless_up = up
         self.check()
 
@@ -133,32 +133,38 @@ class ProxyGuard:
         mode = str(values.get("mode"))
         if self._vless_up:
             local = diagnostics.local_proxy(values)
-            if local is None:
+            if local is None or diagnostics.has_remote_proxy(values):
                 return
             if self._saved_mode() is None:
                 self._save_mode(mode)
             # Calls check() again through the change signal, which then finds no proxy.
             self._proxy.set_mode("none")
-            LOG.info("turned off the system proxy %s while VLESS is connected", local)
+            if self._proxy.values().get("mode") != "none":
+                LOG.warning("system proxy mode is read-only")
+                self._forget_mode()
+                return
+            LOG.info("turned off the local system proxy while Xray VPN is connected")
             if self._notify:
                 self._notify(
                     _("System proxy turned off"),
                     _(
                         "The system proxy {proxy} belongs to another VPN client and would "
-                        "bypass VLESS. It is turned back on when VLESS disconnects."
+                        "bypass Xray VPN. It is turned back on when Xray VPN disconnects."
                     ).format(proxy=local),
                 )
             return
         saved = self._saved_mode()
         if saved is None:
             return
-        # Forget first: setting the mode calls check() again through the change signal.
-        self._forget_mode()
         if mode == "none":
             self._proxy.set_mode(saved)
+            if self._proxy.values().get("mode") != saved:
+                LOG.warning("could not restore the system proxy, will retry")
+                return
             LOG.info("restored the system proxy (mode %r)", saved)
         else:
-            LOG.info("system proxy mode was changed to %r meanwhile; not restoring it", mode)
+            LOG.info("system proxy mode changed, skipping restore")
+        self._forget_mode()
 
     def stop(self) -> None:
         """Restore the proxy before exiting: the guard only changes it while it runs."""
@@ -174,7 +180,7 @@ def _is_vless(active: NM.ActiveConnection) -> bool:
 
 
 def vless_active(client: NM.Client) -> bool:
-    """True if a VLESS connection is fully connected."""
+    """True if an Xray VPN connection is fully connected."""
     return any(
         _is_vless(active) and active.get_state() == NM.ActiveConnectionState.ACTIVATED
         for active in client.get_active_connections()
@@ -206,8 +212,8 @@ class _Watcher:
 def _desktop_notification(summary: str, body: str) -> None:
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    except GLib.Error as exc:
-        LOG.debug("no session bus: %s", exc.message)
+    except GLib.Error:
+        LOG.debug("cannot connect to the session bus")
         return
     bus.call(
         "org.freedesktop.Notifications",
@@ -216,7 +222,7 @@ def _desktop_notification(summary: str, body: str) -> None:
         "Notify",
         GLib.Variant(
             "(susssasa{sv}i)",
-            ("VLESS", 0, "network-vpn-symbolic", summary, body, [], {}, -1),
+            ("Xray VPN", 0, "network-vpn-symbolic", summary, body, [], {}, -1),
         ),
         None,
         Gio.DBusCallFlags.NONE,
@@ -233,8 +239,8 @@ def run() -> int:
         return 0
     try:
         client = NM.Client.new(None)
-    except GLib.Error as exc:
-        LOG.error("cannot connect to NetworkManager: %s", exc.message)
+    except GLib.Error:
+        LOG.error("cannot connect to NetworkManager")
         return 1
 
     proxy = GnomeProxy()

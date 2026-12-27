@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -64,7 +65,8 @@ def test_failure_is_reported_with_xray_message(tmp_path: Path) -> None:
     result, log = _run_session(fake)
 
     assert result["events"] == ["failure"]
-    assert "xray exited with status 23: Failed to start: main: bad config" in log
+    assert "xray exited with status 23: failed to start" in log
+    assert "main: bad config" not in log
     assert result["tun_exists_after"] is False
 
 
@@ -77,6 +79,8 @@ def test_xray_accepts_tun_fd_and_cleans_up() -> None:
     result, log = _run_session(Path(_XRAY))
 
     assert result["events"] == ["config", "ip4", "ip6"], log
+    for private in ("203.0.113.10", "example.com", "b831381d", "path=/x"):
+        assert private not in log
     assert result["tundev"].startswith("vless")
     assert result["tun_exists_while_connected"] is True
     assert result["tun_exists_after"] is False
@@ -131,7 +135,9 @@ NM_CAPABILITIES = (
 
 def _prefix_as_root_of_nm(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr("nm_vless.service.os.geteuid", lambda: 0)
-    monkeypatch.setattr("nm_vless.service.pwd.getpwnam", lambda _name: object())
+    monkeypatch.setattr(
+        "nm_vless.service.pwd.getpwnam", lambda _name: SimpleNamespace(pw_uid=999, pw_gid=998)
+    )
     monkeypatch.setattr("nm_vless.service.shutil.which", lambda *_a, **_k: "/usr/bin/setpriv")
     return service._privilege_drop_prefix()
 
@@ -140,7 +146,7 @@ def test_privilege_drop_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     prefix = _prefix_as_root_of_nm(monkeypatch)
     assert prefix[0] == "/usr/bin/setpriv"
     assert prefix[-1] == "--"
-    for option in ("--reuid=nm-vless", "--regid=nm-vless", "--clear-groups", "--no-new-privs"):
+    for option in ("--reuid=999", "--regid=998", "--clear-groups", "--no-new-privs"):
         assert option in prefix
 
 
@@ -202,7 +208,8 @@ def test_xray_is_restarted_after_crashes(tmp_path: Path) -> None:
     # NetworkManager is configured once; the restarts are invisible to it.
     assert result["events"] == ["config", "ip4", "ip6"], log
     assert log.count("restarting in 1 s") == 2
-    assert "panic: test crash 2" in log
+    assert "panic" in log
+    assert "test crash" not in log
     assert "xray is running again" in log
     assert (tmp_path / "count").read_text().strip() == "3"
 

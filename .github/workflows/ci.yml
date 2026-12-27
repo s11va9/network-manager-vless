@@ -17,13 +17,18 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check for committed credentials
+        run: python3 -I build-aux/check_secrets.py
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get build-dep -y .
-          sudo apt-get install --no-install-recommends -y python3-venv libgtk-4-bin dbus
+          sudo apt-get install --no-install-recommends -y python3-venv libgtk-4-bin dbus nftables openssl
 
       - name: Lint and type check
         run: make lint typecheck
@@ -36,11 +41,14 @@ jobs:
       - name: Test (editor on a headless Broadway display, pinned Xray-core)
         run: |
           build-aux/fetch-xray.sh amd64 "$RUNNER_TEMP/xray"
-          gtk4-broadwayd :5 &
-          GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 \
-          NM_VLESS_TEST_XRAY="$RUNNER_TEMP/xray/xray" \
-          NM_VLESS_BUILD_DIR="$PWD/build" \
-            .venv/bin/pytest -ra
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
+          export NM_VLESS_REQUIRE_EDITOR=1 NM_VLESS_BUILD_DIR="$PWD/build"
+          export NM_VLESS_TEST_XRAY="$RUNNER_TEMP/xray/xray"
+          gtk4-broadwayd --address 127.0.0.1 :5 &
+          display_pid=$!
+          trap 'kill "$display_pid" 2>/dev/null || true' EXIT
+          .venv/bin/pytest -ra
 
       - name: Staged install
         run: |

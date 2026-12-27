@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Never post your `vless://` links, subscription URLs, user ids or server
-        addresses.** Replace them with `…` in commands and logs.
+        **Never post VLESS, Trojan or Shadowsocks links, subscription URLs, user IDs,
+        passwords, server names, addresses or unredacted logs.** Replace them with `…` in commands and logs.
         Problems with a single server or provider? Use the "Server or subscription"
         template instead.
   - type: textarea
@@ -21,7 +21,7 @@ body:
     attributes:
       label: Plugin version
       description: "Use `dpkg-query -W network-manager-vless` or `rpm -q NetworkManager-vless`."
-      placeholder: "0.6.0+deb13 / 0.6.0-1.fc45"
+      placeholder: "0.9.0+deb13 / 0.9.0-1.fc45"
     validations:
       required: true
   - type: input
@@ -34,7 +34,7 @@ body:
   - type: textarea
     id: check
     attributes:
-      label: Output of `nm-vless check`
+      label: Output of `nm-vless check --redact` (0.9.0+)
       render: text
     validations:
       required: true
@@ -42,5 +42,5 @@ body:
     id: journal
     attributes:
       label: Log
-      description: "`journalctl -b -t nm-vless-service --since -15min`, with secrets removed."
+      description: "`journalctl -b -t nm-vless-service --since -15min`, remove all identifiers, domains, IPs, paths and secrets first."
       render: text

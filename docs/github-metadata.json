@@ -1,5 +1,5 @@
 {
-  "description": "VLESS VPN client for Linux with NetworkManager & GNOME Settings integration. Xray-core, REALITY, XHTTP and auto-updating subscriptions. DEB/RPM for Ubuntu, Debian & Fedora.",
+  "description": "Linux VPN client for VLESS, Trojan & Shadowsocks in NetworkManager and GNOME Settings. Xray-core, REALITY, XHTTP, subscriptions, optional kill switch and split routing. DEB/RPM for Ubuntu, Debian & Fedora.",
   "topics": [
     "vless",
     "vless-client",
@@ -18,6 +18,8 @@
     "debian",
     "fedora",
     "gtk4",
-    "subscriptions"
+    "subscriptions",
+    "trojan",
+    "shadowsocks"
   ]
 }

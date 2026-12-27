@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address
 from typing import Final, TypeVar
 
+from nm_vless import routing
 from nm_vless.link import LinkError, VlessServer
 
 __all__ = [
@@ -34,6 +35,8 @@ SECRET_FLAGS_SYSTEM: Final = "0"  # noqa: S105 - flag value, not a secret
 
 #: VlessServer attribute -> vpn.data key.
 SERVER_KEYS: Final = {
+    "protocol": "protocol",
+    "method": "method",
     "address": "address",
     "port": "port",
     "encryption": "encryption",
@@ -57,7 +60,9 @@ KEY_MTU: Final = "mtu"
 KEY_DNS: Final = "dns"
 KEY_DNS6: Final = "dns6"
 KEY_IPV6: Final = "ipv6"
-TUNNEL_KEYS: Final = frozenset({KEY_MTU, KEY_DNS, KEY_DNS6, KEY_IPV6})
+TUNNEL_KEYS: Final = frozenset(
+    {KEY_MTU, KEY_DNS, KEY_DNS6, KEY_IPV6, "kill-switch", "bypass", "allow-unencrypted"}
+)
 #: Set on profiles created from a subscription: the subscription id and the server
 #: key within it (see :func:`nm_vless.nmclient.server_key`). Ignored by the service.
 KEY_SUBSCRIPTION: Final = "subscription"
@@ -65,7 +70,10 @@ KEY_SERVER_KEY: Final = "server-key"
 SUBSCRIPTION_KEYS: Final = frozenset({KEY_SUBSCRIPTION, KEY_SERVER_KEY})
 
 KNOWN_DATA_KEYS: Final = (
-    frozenset(SERVER_KEYS.values()) | TUNNEL_KEYS | SUBSCRIPTION_KEYS | {f"{SECRET_UUID}-flags"}
+    frozenset(SERVER_KEYS.values())
+    | TUNNEL_KEYS
+    | SUBSCRIPTION_KEYS
+    | {f"{SECRET_UUID}-flags", "password-flags"}
 )
 
 DEFAULT_MTU: Final = 1500
@@ -97,8 +105,20 @@ class TunnelOptions:
     dns: tuple[IPv4Address, ...] = DEFAULT_DNS
     dns6: tuple[IPv6Address, ...] = DEFAULT_DNS6
     ipv6: bool = True
+    kill_switch: bool = False
+    allow_unencrypted: bool = False
+    bypass: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        try:
+            networks, _ = routing.parse_exceptions(self.bypass)
+            if networks:
+                routing.tunnel_routes(4, networks)
+                routing.tunnel_routes(6, networks)
+                if any(dns in net for net in networks for dns in (*self.dns, *self.dns6)):
+                    raise SettingsError("direct exception includes a tunnel DNS server")
+        except routing.RoutingError as exc:
+            raise SettingsError(str(exc)) from exc
         min_mtu = _MIN_MTU_IPV6 if self.ipv6 else _MIN_MTU_IPV4
         if not min_mtu <= self.mtu <= _MAX_MTU:
             raise SettingsError(f"mtu must be in range {min_mtu}-{_MAX_MTU}")
@@ -109,6 +129,18 @@ class TunnelOptions:
             raise SettingsError(f"dns6 must list 1-{_MAX_DNS} IPv6 addresses")
 
 
+def secret_key(data: Mapping[str, str]) -> str:
+    protocol = data.get("protocol", "vless")
+    if protocol not in ("vless", "trojan", "shadowsocks"):
+        raise SettingsError("unsupported protocol")
+    return SECRET_UUID if protocol == "vless" else "password"
+
+
+def check_protection(server: VlessServer, options: TunnelOptions) -> None:
+    if server.unprotected and not options.allow_unencrypted:
+        raise SettingsError("Unencrypted VLESS requires explicit local approval")
+
+
 def server_to_items(server: VlessServer) -> tuple[dict[str, str], dict[str, str]]:
     """Return ``(data, secrets)`` for ``vpn.data`` and ``vpn.secrets``; empty values are omitted."""
     data: dict[str, str] = {}
@@ -117,8 +149,11 @@ def server_to_items(server: VlessServer) -> tuple[dict[str, str], dict[str, str]
         text = ",".join(value) if isinstance(value, tuple) else str(value)
         if text:
             data[key] = text
-    data[f"{SECRET_UUID}-flags"] = SECRET_FLAGS_SYSTEM
-    return data, {SECRET_UUID: server.uuid}
+    if server.protocol == "vless":
+        del data["protocol"]  # preserve the original keyfile representation
+    key = secret_key(data)
+    data[f"{key}-flags"] = SECRET_FLAGS_SYSTEM
+    return data, {key: server.credential}
 
 
 def server_from_items(
@@ -129,9 +164,10 @@ def server_from_items(
     Raises:
         SettingsError: a required key is missing or a value is invalid.
     """
-    user_id = secrets.get(SECRET_UUID, "")
+    credential = secret_key(data)
+    user_id = secrets.get(credential, "")
     if not user_id:
-        raise SettingsError(f"missing secret {SECRET_UUID!r}")
+        raise SettingsError(f"missing secret {credential!r}")
     for required in ("address", "port"):
         if not data.get(required):
             raise SettingsError(f"missing key {required!r}")
@@ -140,7 +176,7 @@ def server_from_items(
     except ValueError:
         raise SettingsError("port must be an integer") from None
 
-    kwargs: dict[str, object] = {"name": name, "port": port, "uuid": user_id}
+    kwargs: dict[str, object] = {"name": name, "port": port, credential: user_id}
     for attr, key in SERVER_KEYS.items():
         if attr == "port" or key not in data:
             continue
@@ -163,9 +199,9 @@ def _parse_addresses(key: str, value: str, kind: type[_Address]) -> tuple[_Addre
         try:
             address = ipaddress.ip_address(item.strip())
         except ValueError:
-            raise SettingsError(f"{key}: invalid address {item.strip()[:40]!r}") from None
+            raise SettingsError(f"{key}: invalid address") from None
         if not isinstance(address, kind):
-            raise SettingsError(f"{key}: {address} is not an {kind.__name__[:4]} address")
+            raise SettingsError(f"{key}: not an {kind.__name__[:4]} address")
         result.append(address)
     return tuple(result)
 
@@ -182,6 +218,14 @@ def tunnel_from_items(data: Mapping[str, str]) -> TunnelOptions:
         kwargs["dns"] = _parse_addresses(KEY_DNS, data[KEY_DNS], IPv4Address)
     if KEY_DNS6 in data:
         kwargs["dns6"] = _parse_addresses(KEY_DNS6, data[KEY_DNS6], IPv6Address)
+    for key in ("kill-switch", "allow-unencrypted"):
+        if key in data:
+            try:
+                kwargs[key.replace("-", "_")] = _BOOL_VALUES[data[key].strip().lower()]
+            except KeyError:
+                raise SettingsError(f"{key} must be 'yes' or 'no'") from None
+    if data.get("bypass"):
+        kwargs["bypass"] = tuple(item.strip() for item in data["bypass"].split(","))
     if KEY_IPV6 in data:
         try:
             kwargs["ipv6"] = _BOOL_VALUES[data[KEY_IPV6].strip().lower()]
@@ -202,6 +246,12 @@ def tunnel_to_items(options: TunnelOptions) -> dict[str, str]:
         items[KEY_DNS6] = ",".join(map(str, options.dns6))
     if options.ipv6 != default.ipv6:
         items[KEY_IPV6] = "yes" if options.ipv6 else "no"
+    if options.kill_switch:
+        items["kill-switch"] = "yes"
+    if options.allow_unencrypted:
+        items["allow-unencrypted"] = "yes"
+    if options.bypass:
+        items["bypass"] = ", ".join(options.bypass)
     return items
 
 

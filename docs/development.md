@@ -4,7 +4,7 @@
 
 ```sh
 sudo apt build-dep ./                 # build dependencies from debian/control
-sudo apt install python3-venv libgtk-4-bin
+sudo apt install python3-venv libgtk-4-bin openssl nftables dbus iproute2
 make venv                             # .venv with --system-site-packages, plus dev tools
 make check                            # ruff, ruff format --check, mypy --strict, pytest
 ```
@@ -15,7 +15,7 @@ Build and try the plugin:
 .venv/bin/meson setup build --prefix=/usr
 .venv/bin/meson compile -C build
 build-aux/build-deb.sh                # dist/network-manager-vless_<version>+<distro>_<arch>.deb
-sudo apt install ./dist/network-manager-vless_*.deb
+sudo apt install ./dist/network-manager-vless_0.9.0+ubuntu24.04_amd64.deb  # select one matching build
 ```
 
 Installing the package is the recommended way to test on a desktop: it puts every file
@@ -27,6 +27,20 @@ For Fedora RPM builds and the Debian 13/Ubuntu/Fedora CI matrix, see
 [native packages](packaging.md). Fedora's enforcing-SELinux VM check is documented
 there separately from container build and installation tests.
 
+## Before pushing
+
+- Run `make secrets` in the checkout to check tracked and unignored new files and
+  the index. Use `python3 -I build-aux/check_secrets.py --history` to include all
+  locally reachable Git objects. CI checks the checkout and index at the tested commit.
+  A finding identifies a category and an entry number, never a secret or file name.
+  For worktree entries, the numbering follows `git ls-files -co --exclude-standard`.
+- These checks are heuristic. Review diffs, images and release files manually.
+  Never put a real profile, subscription export, journal or provider URL in an issue.
+  If a credential was published, revoke it with the provider before cleaning history.
+- Local DEB, RPM and CI builds use the same explicit `build-aux/package-files`
+  manifest. Keep it up to date with new source files and tests. Add Python modules
+  to the install list in `meson.build` too. Re-run the packaging tests.
+
 ## Tests
 
 The tests need no running NetworkManager and no root. Optional parts are enabled by
@@ -34,9 +48,11 @@ the environment:
 
 ```sh
 build-aux/fetch-xray.sh amd64 /tmp/xray         # pinned, verified Xray-core
-gtk4-broadwayd :5 &                             # headless display for GTK 4
+gtk4-broadwayd --address 127.0.0.1 :5 &         # headless display for GTK 4
+display_pid=$!
 GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 NM_VLESS_TEST_XRAY=/tmp/xray/xray \
-    NM_VLESS_BUILD_DIR=build .venv/bin/pytest
+    NM_VLESS_BUILD_DIR=build NM_VLESS_REQUIRE_EDITOR=1 .venv/bin/pytest
+kill "$display_pid"
 ```
 
 - `tests/test_editor.py` loads the built editor plugins through libnm, as GNOME
@@ -51,8 +67,17 @@ GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 NM_VLESS_TEST_XRAY=/tmp/xray/xray \
   exactly like NetworkManager: `NeedSecrets`, rejected `Connect` calls, a successful
   `Connect` with `Config`/`Ip4Config`/`Ip6Config` signals, and `Disconnect`.
 
-Tests are skipped where the build, a display, user namespaces or `dbus-run-session`
-are unavailable.
+- `tests/test_probe.py` sends requests to a loopback listener via Xray. OpenSSL
+  creates an ephemeral certificate for the Trojan fixture.
+- `tests/test_protection.py` exercises policy changes and service shutdown. Its
+  kernel test starts `tests/netns_guard.py` inside a new network namespace and
+  checks filtering, explicit exceptions, exclusive ownership and cleanup. With
+  `NM_VLESS_TEST_XRAY` set, it also stops the private Xray child and checks
+  direct UDP blocking before, during and after recovery on the same TUN.
+
+Both CI paths set `NM_VLESS_REQUIRE_EDITOR=1` to fail on a missing editor build
+or display. Some local tests skip when the editor, display, user namespaces, nftables,
+OpenSSL, Xray or `dbus-run-session` are unavailable. Check the skip summary.
 
 ## Layout
 
@@ -66,7 +91,9 @@ po/                 translations of the editor
 debian/             Debian/Ubuntu packaging
 build-aux/          fetch-xray.sh, xray.lock, build-deb.sh, release-notes.sh
 src/nm_vless/
-  link.py          vless:// parsing and formatting, VlessServer validation
+  link.py          share links and validated multi-protocol Server
+  manager.py       native GTK 4 server and subscription manager
+  routing.py       split routes and optional nftables filter
   settings.py      VlessServer <-> vpn.data / vpn.secrets, tunnel options
   xray.py          locating and checking xray, building its JSON configuration
   glibcompat.py    Unix signals on older GLib and the newer GLibUnix namespace
@@ -115,9 +142,12 @@ nmcli connection down "Test"
 journalctl -b -t nm-vless-service
 ```
 
-Also check that killing Xray (`sudo pkill -x xray`) restarts it on the same `vless0`
-device, and that killing it four times within five minutes makes NetworkManager report
-the connection as failed and removes the device.
+Use a disposable VM with a local console to exercise the restart limit. Target only
+the test service's child process. Confirm it restarts on the same TUN and that four
+exits within five minutes cause a connection failure. Check both guard settings.
+A guarded session keeps its output filter after terminal failure. Disconnect and
+run `sudo nm-vless unlock` in the VM before reconnecting. See the
+[0.9.0 validation report in Russian](validation-0.9.0.ru.md).
 
 To try changes to the service, reinstall with `sudo meson install -C build`; the next
 connection attempt starts the new code. Do not point the installed `.name` file at a

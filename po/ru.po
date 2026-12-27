@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 msgid ""
 msgstr ""
-"Project-Id-Version: NetworkManager-vless 0.5.0\n"
+"Project-Id-Version: NetworkManager-vless 0.9.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-03 21:48+0700\n"
-"PO-Revision-Date: 2026-09-28 00:00+0000\n"
+"POT-Creation-Date: 2026-12-13 04:06+0700\n"
+"PO-Revision-Date: 2026-12-13 00:00+0700\n"
 "Last-Translator: NetworkManager-vless contributors\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -15,135 +15,180 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/editor/nm-vless-dialog.ui:61
+#: src/editor/nm-vless-dialog.ui:63
 msgid "Import from link"
 msgstr "Импорт из ссылки"
 
-#: src/editor/nm-vless-dialog.ui:72
-msgid "Paste a vless:// link or an https:// subscription URL"
-msgstr "Вставьте ссылку vless:// или адрес подписки https://"
+#: src/editor/nm-vless-dialog.ui:75
+msgid "Show or hide link"
+msgstr "Показать или скрыть ссылку"
 
-#: src/editor/nm-vless-dialog.ui:78 src/editor/nm-vless-editor.c:479
+#: src/editor/nm-vless-dialog.ui:78 src/nm_vless/manager.py:123
+msgid "VLESS, Trojan, Shadowsocks or HTTPS subscription"
+msgstr "VLESS, Trojan, Shadowsocks или подписка HTTPS"
+
+#: src/editor/nm-vless-dialog.ui:84 src/editor/nm-vless-editor.c:546
 msgid "Fill In"
 msgstr "Заполнить"
 
-#: src/editor/nm-vless-dialog.ui:101
+#: src/editor/nm-vless-dialog.ui:102
+msgid "Manage servers and subscriptions"
+msgstr "Управление серверами и подписками"
+
+#: src/editor/nm-vless-dialog.ui:115
 msgid "Server"
 msgstr "Сервер"
 
-#: src/editor/nm-vless-dialog.ui:111
+#: src/editor/nm-vless-dialog.ui:124
+msgid "_Protocol"
+msgstr "_Протокол"
+
+#: src/editor/nm-vless-dialog.ui:138
+msgid "_Cipher"
+msgstr "_Шифр"
+
+#: src/editor/nm-vless-dialog.ui:153
 msgid "_Address"
 msgstr "_Адрес"
 
-#: src/editor/nm-vless-dialog.ui:120
+#: src/editor/nm-vless-dialog.ui:162
 msgid "vpn.example.com"
 msgstr "vpn.example.com"
 
-#: src/editor/nm-vless-dialog.ui:130
+#: src/editor/nm-vless-dialog.ui:172
 msgid "_Port"
 msgstr "_Порт"
 
-#: src/editor/nm-vless-dialog.ui:149
+#: src/editor/nm-vless-dialog.ui:191 src/editor/nm-vless-editor.c:240
 msgid "_User ID"
 msgstr "_ID пользователя"
 
-#: src/editor/nm-vless-dialog.ui:159
+#: src/editor/nm-vless-dialog.ui:201
 msgid "UUID"
 msgstr "UUID"
 
-#: src/editor/nm-vless-dialog.ui:174
+#: src/editor/nm-vless-dialog.ui:216
 msgid "Security"
 msgstr "Защита"
 
-#: src/editor/nm-vless-dialog.ui:184
+#: src/editor/nm-vless-dialog.ui:226
 msgid "_Security"
 msgstr "_Защита"
 
-#: src/editor/nm-vless-dialog.ui:202
+#: src/editor/nm-vless-dialog.ui:244
 msgid "Server _name (SNI)"
 msgstr "_Имя сервера (SNI)"
 
-#: src/editor/nm-vless-dialog.ui:211 src/editor/nm-vless-dialog.ui:380
+#: src/editor/nm-vless-dialog.ui:253 src/editor/nm-vless-dialog.ui:422
 msgid "Same as the address"
 msgstr "Как адрес сервера"
 
-#: src/editor/nm-vless-dialog.ui:221
+#: src/editor/nm-vless-dialog.ui:263
 msgid "_Fingerprint"
 msgstr "_Отпечаток TLS"
 
-#: src/editor/nm-vless-dialog.ui:239
+#: src/editor/nm-vless-dialog.ui:281
 msgid "A_LPN"
 msgstr "A_LPN"
 
-#: src/editor/nm-vless-dialog.ui:258
+#: src/editor/nm-vless-dialog.ui:300
 msgid "Public _key"
 msgstr "Открытый _ключ"
 
-#: src/editor/nm-vless-dialog.ui:276
+#: src/editor/nm-vless-dialog.ui:318
 msgid "Short _ID"
 msgstr "Short _ID"
 
-#: src/editor/nm-vless-dialog.ui:295
+#: src/editor/nm-vless-dialog.ui:337
 msgid "Spider _X"
 msgstr "Spider _X"
 
-#: src/editor/nm-vless-dialog.ui:310
+#: src/editor/nm-vless-dialog.ui:352
 msgid "Use XTLS _Vision"
 msgstr "Использовать XTLS _Vision"
 
-#: src/editor/nm-vless-dialog.ui:324
+#: src/editor/nm-vless-dialog.ui:366
 msgid "Transport"
 msgstr "Транспорт"
 
-#: src/editor/nm-vless-dialog.ui:334
+#: src/editor/nm-vless-dialog.ui:376
 msgid "_Transport"
 msgstr "_Транспорт"
 
-#: src/editor/nm-vless-dialog.ui:352
+#: src/editor/nm-vless-dialog.ui:394
 msgid "Pat_h"
 msgstr "П_уть"
 
-#: src/editor/nm-vless-dialog.ui:371
+#: src/editor/nm-vless-dialog.ui:413
 msgid "H_ost"
 msgstr "_Хост"
 
-#: src/editor/nm-vless-dialog.ui:390
+#: src/editor/nm-vless-dialog.ui:432
 msgid "Service _name"
 msgstr "_Имя сервиса"
 
-#: src/editor/nm-vless-dialog.ui:408
+#: src/editor/nm-vless-dialog.ui:450
 msgid "gRPC _mode"
 msgstr "_Режим gRPC"
 
-#: src/editor/nm-vless-dialog.ui:426
+#: src/editor/nm-vless-dialog.ui:468
 msgid "XHTTP _mode"
 msgstr "_Режим XHTTP"
 
-#: src/editor/nm-vless-dialog.ui:444
+#: src/editor/nm-vless-dialog.ui:486
 msgid "_Extra (JSON)"
 msgstr "_Доп. параметры (JSON)"
 
-#: src/editor/nm-vless-dialog.ui:464
+#: src/editor/nm-vless-dialog.ui:509 src/nm_vless/manager.py:308
+msgid "Kill switch · Block traffic outside this VPN"
+msgstr "Kill switch · Блокировать трафик вне VPN"
+
+#: src/editor/nm-vless-dialog.ui:515 src/nm_vless/manager.py:314
+msgid ""
+"Applies to all users. If Xray fails, run sudo nm-vless unlock to restore "
+"access."
+msgstr ""
+"Действует для всех пользователей. При сбое Xray восстановите доступ командой "
+"sudo nm-vless unlock."
+
+#: src/editor/nm-vless-dialog.ui:522
 msgid "Advanced"
 msgstr "Дополнительно"
 
-#: src/editor/nm-vless-dialog.ui:475
+#: src/editor/nm-vless-dialog.ui:529 src/nm_vless/manager.py:322
+msgid "Direct connections outside VPN and kill switch"
+msgstr "Прямые подключения в обход VPN и Kill switch"
+
+#: src/editor/nm-vless-dialog.ui:539 src/nm_vless/manager.py:329
+#: src/nm_vless/manager.py:345
+msgid ""
+"Names are resolved before connecting. All sites sharing those IPs bypass the "
+"VPN."
+msgstr ""
+"Имена разрешаются до подключения. Все сайты с теми же IP-адресами будут "
+"открываться в обход VPN."
+
+#: src/editor/nm-vless-dialog.ui:543
+msgid "Allow unencrypted VLESS on a trusted network"
+msgstr "Разрешить VLESS без шифрования в доверенной сети"
+
+#: src/editor/nm-vless-dialog.ui:550
 msgid "En_cryption"
 msgstr "_Шифрование"
 
-#: src/editor/nm-vless-dialog.ui:494
+#: src/editor/nm-vless-dialog.ui:569
 msgid "_MTU"
 msgstr "_MTU"
 
-#: src/editor/nm-vless-dialog.ui:513
+#: src/editor/nm-vless-dialog.ui:588
 msgid "_DNS servers"
 msgstr "_DNS-серверы"
 
-#: src/editor/nm-vless-dialog.ui:529
+#: src/editor/nm-vless-dialog.ui:604
 msgid "Route _IPv6 through the tunnel"
 msgstr "Направлять _IPv6 через туннель"
 
-#: src/editor/nm-vless-dialog.ui:539
+#: src/editor/nm-vless-dialog.ui:614
 msgid "IPv6 DN_S servers"
 msgstr "DNS-серверы IPv_6"
 
@@ -157,62 +202,77 @@ msgstr "Редактору VLESS нужен GTK 4. Используйте Нас
 msgid "Cannot load the VLESS editor: %s"
 msgstr "Не удалось загрузить редактор VLESS: %s"
 
-#: src/editor/nm-vless-editor-plugin.c:135
-msgid "The file does not contain a vless:// link."
-msgstr "В файле нет ссылки vless://."
-
-#: src/editor/nm-vless-editor-plugin.c:149
-msgid "VLESS (Xray)"
-msgstr "VLESS (Xray)"
-
-#: src/editor/nm-vless-editor-plugin.c:153
+#: src/editor/nm-vless-editor-plugin.c:141
 msgid ""
-"Connect to VLESS servers with TLS or REALITY over TCP, XHTTP, WebSocket, "
-"HTTPUpgrade or gRPC."
-msgstr ""
-"Подключение к серверам VLESS с TLS или REALITY через TCP, XHTTP, WebSocket, "
-"HTTPUpgrade или gRPC."
+"The file does not contain a vless:// link, trojan:// link or ss:// link."
+msgstr "Файл не содержит ссылку vless://, trojan:// или ss://."
 
-#: src/editor/nm-vless-editor.c:25
+#: src/editor/nm-vless-editor-plugin.c:155
+msgid "Xray (VLESS, Trojan, Shadowsocks)"
+msgstr "Xray (VLESS, Trojan, Shadowsocks)"
+
+#: src/editor/nm-vless-editor-plugin.c:159
+msgid ""
+"Connect using VLESS, Trojan or Shadowsocks with Xray. Supports TLS and "
+"REALITY."
+msgstr ""
+"Подключение по VLESS, Trojan или Shadowsocks через Xray. Поддерживаются TLS "
+"и REALITY."
+
+#: src/editor/nm-vless-editor.c:35
 msgid "None"
 msgstr "Нет"
 
-#: src/editor/nm-vless-editor.c:41
+#: src/editor/nm-vless-editor.c:51
 msgid "Default"
 msgstr "По умолчанию"
 
-#: src/editor/nm-vless-editor.c:50
+#: src/editor/nm-vless-editor.c:60
 msgid "Random"
 msgstr "Случайный"
 
-#: src/editor/nm-vless-editor.c:51
+#: src/editor/nm-vless-editor.c:61
 msgid "Randomized"
 msgstr "Рандомизированный"
 
-#: src/editor/nm-vless-editor.c:56
+#: src/editor/nm-vless-editor.c:66
 msgid "Default (gun)"
 msgstr "По умолчанию (gun)"
 
-#: src/editor/nm-vless-editor.c:63
+#: src/editor/nm-vless-editor.c:73
 msgid "Default (auto)"
 msgstr "По умолчанию (auto)"
 
-#: src/editor/nm-vless-editor.c:373
+#: src/editor/nm-vless-editor.c:240
+msgid "_Password"
+msgstr "_Пароль"
+
+#: src/editor/nm-vless-editor.c:241 src/nm_vless/auth_dialog.py:112
+msgid "Password"
+msgstr "Пароль"
+
+#: src/editor/nm-vless-editor.c:427
 #, c-format
 msgid "Cannot use this link: %s"
 msgstr "Не удалось использовать ссылку: %s"
 
-#: src/editor/nm-vless-editor.c:382
+#: src/editor/nm-vless-editor.c:437
 #, c-format
 msgid "Filled in from “%s”."
 msgstr "Заполнено из «%s»."
 
-#: src/editor/nm-vless-editor.c:404
+#: src/editor/nm-vless-editor.c:462
 #, c-format
 msgid "Cannot add the subscription: %s"
 msgstr "Не удалось добавить подписку: %s"
 
-#: src/editor/nm-vless-editor.c:415
+#: src/editor/nm-vless-editor.c:473
+msgid "Servers added. Automatic updates are off. Check the user timer."
+msgstr ""
+"Серверы добавлены. Автообновление отключено. Проверьте пользовательский "
+"таймер."
+
+#: src/editor/nm-vless-editor.c:477
 #, c-format
 msgid ""
 "Subscription “%s” added: %d server is now in the VPN list and will be "
@@ -230,56 +290,209 @@ msgstr[2] ""
 "Подписка «%s» добавлена: %d серверов уже в списке VPN и будут обновляться "
 "автоматически. Это окно можно закрыть."
 
-#: src/editor/nm-vless-editor.c:455
+#: src/editor/nm-vless-editor.c:522
 msgid "Reading the link…"
 msgstr "Чтение ссылки…"
 
-#: src/editor/nm-vless-editor.c:460
+#: src/editor/nm-vless-editor.c:527
 msgid "Downloading the subscription…"
 msgstr "Загрузка подписки…"
 
-#: src/editor/nm-vless-editor.c:479
+#: src/editor/nm-vless-editor.c:546
 msgid "Add Subscription"
 msgstr "Добавить подписку"
 
-#: src/editor/nm-vless-editor.c:549
+#: src/editor/nm-vless-editor.c:621
 msgid "The server address is required."
 msgstr "Укажите адрес сервера."
 
-#: src/editor/nm-vless-editor.c:551
+#: src/editor/nm-vless-editor.c:623
 msgid "The user ID is required."
 msgstr "Укажите ID пользователя."
 
-#: src/editor/nm-vless-editor.c:553
+#: src/editor/nm-vless-editor.c:623
+msgid "The password is required."
+msgstr "Укажите пароль."
+
+#: src/editor/nm-vless-editor.c:625
 msgid "REALITY requires a server name (SNI)."
 msgstr "Для REALITY нужно имя сервера (SNI)."
 
-#: src/editor/nm-vless-editor.c:555
+#: src/editor/nm-vless-editor.c:627
 msgid "REALITY requires a public key."
 msgstr "Для REALITY нужен открытый ключ."
 
-#: src/nm_vless/auth_dialog.py:100
+#: src/nm_vless/auth_dialog.py:101
 msgid "Authenticate VPN"
 msgstr "Аутентификация VPN"
 
-#: src/nm_vless/auth_dialog.py:102
+#: src/nm_vless/auth_dialog.py:106
 #, python-brace-format
 msgid "Enter the VLESS user ID for “{name}”."
 msgstr "Введите ID пользователя VLESS для «{name}»."
 
-#: src/nm_vless/auth_dialog.py:105
+#: src/nm_vless/auth_dialog.py:108
+#, python-brace-format
+msgid "Enter the password for “{name}”."
+msgstr "Введите пароль для «{name}»."
+
+#: src/nm_vless/auth_dialog.py:112
 msgid "User ID"
 msgstr "ID пользователя"
 
-#: src/nm_vless/proxyguard.py:144
+#: src/nm_vless/manager.py:65
+#, python-brace-format
+msgid "Servers: {n}"
+msgstr "Серверов {n}"
+
+#: src/nm_vless/manager.py:68
+#, python-brace-format
+msgid "Updated {date}"
+msgstr "Обновлено {date}"
+
+#: src/nm_vless/manager.py:69
+#, python-brace-format
+msgid "{hours} h"
+msgstr "{hours} ч"
+
+#: src/nm_vless/manager.py:81
+#, python-brace-format
+msgid "Expires {date}"
+msgstr "Действует до {date}"
+
+#: src/nm_vless/manager.py:83
+#, python-brace-format
+msgid "Pending removal: {n}"
+msgstr "Ожидают удаления {n}"
+
+#: src/nm_vless/manager.py:90
+msgid "Xray VPN"
+msgstr "Xray VPN"
+
+#: src/nm_vless/manager.py:107
+msgid "Refresh list"
+msgstr "Обновить список"
+
+#: src/nm_vless/manager.py:126
+msgid "Add"
+msgstr "Добавить"
+
+#: src/nm_vless/manager.py:141
+msgid "Find a server or subscription"
+msgstr "Найти сервер или подписку"
+
+#: src/nm_vless/manager.py:155
+msgid "Wait for the current operation to finish."
+msgstr "Дождитесь завершения текущей операции."
+
+#: src/nm_vless/manager.py:190
+msgid "Enter a supported server link or HTTPS URL."
+msgstr "Введите ссылку на сервер или HTTPS-адрес подписки."
+
+#: src/nm_vless/manager.py:199
+msgid "Working…"
+msgstr "Выполняется…"
+
+#: src/nm_vless/manager.py:223
+msgid "Added successfully."
+msgstr "Добавлено."
+
+#: src/nm_vless/manager.py:249
+#, python-brace-format
+msgid "Remove “{name}”?"
+msgstr "Удалить «{name}»?"
+
+#: src/nm_vless/manager.py:261
+msgid "You can keep its servers as independent VPN profiles."
+msgstr "Серверы можно сохранить как отдельные VPN-подключения."
+
+#: src/nm_vless/manager.py:272 src/nm_vless/manager.py:359
+msgid "Cancel"
+msgstr "Отмена"
+
+#: src/nm_vless/manager.py:273
+msgid "Keep servers"
+msgstr "Оставить серверы"
+
+#: src/nm_vless/manager.py:274
+msgid "Delete servers"
+msgstr "Удалить серверы"
+
+#: src/nm_vless/manager.py:281
+msgid "Connection protection"
+msgstr "Защита подключения"
+
+#: src/nm_vless/manager.py:296
+msgid "Save"
+msgstr "Сохранить"
+
+#: src/nm_vless/manager.py:353
+msgid "Enter IPs, canonical networks or exact host names separated by commas."
+msgstr ""
+"Перечислите через запятую IP-адреса, сети в формате CIDR или точные доменные "
+"имена."
+
+#: src/nm_vless/manager.py:370
+msgid "Kill switch on"
+msgstr "Kill switch включён"
+
+#: src/nm_vless/manager.py:372
+msgid "Active"
+msgstr "Подключено"
+
+#: src/nm_vless/manager.py:374
+msgid "Edit protection and direct connections"
+msgstr "Настроить защиту и исключения"
+
+#: src/nm_vless/manager.py:380
+msgid "Toggle favorite"
+msgstr "Добавить в избранное или убрать из него"
+
+#: src/nm_vless/manager.py:385
+msgid "Test via the server (external sites)"
+msgstr "Проверить доступ к внешним сайтам через сервер"
+
+#: src/nm_vless/manager.py:390
+msgid "Disconnect"
+msgstr "Отключить"
+
+#: src/nm_vless/manager.py:390
+msgid "Connect"
+msgstr "Подключить"
+
+#: src/nm_vless/manager.py:400
+msgid "Update"
+msgstr "Обновить"
+
+#: src/nm_vless/manager.py:402
+msgid "Remove subscription"
+msgstr "Удалить подписку"
+
+#: src/nm_vless/manager.py:452
+msgid "Subscriptions"
+msgstr "Подписки"
+
+#: src/nm_vless/manager.py:485
+msgid "Servers"
+msgstr "Серверы"
+
+#: src/nm_vless/manager.py:489
+msgid "No matches"
+msgstr "Ничего не найдено"
+
+#: src/nm_vless/manager.py:489
+msgid "Add your first VPN link above."
+msgstr "Добавьте первую ссылку VPN в поле выше."
+
+#: src/nm_vless/proxyguard.py:149
 msgid "System proxy turned off"
 msgstr "Системный прокси выключен"
 
-#: src/nm_vless/proxyguard.py:146
+#: src/nm_vless/proxyguard.py:151
 #, python-brace-format
 msgid ""
-"The system proxy {proxy} belongs to another VPN client and would bypass "
-"VLESS. It is turned back on when VLESS disconnects."
+"The system proxy {proxy} belongs to another VPN client and would bypass Xray "
+"VPN. It is turned back on when Xray VPN disconnects."
 msgstr ""
 "Системный прокси {proxy} принадлежит другому VPN-клиенту, и трафик шёл бы "
-"мимо VLESS. Он снова включится, когда VLESS отключится."
+"мимо Xray VPN. Он снова включится, когда Xray VPN отключится."

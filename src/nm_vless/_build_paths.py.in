@@ -5,4 +5,5 @@
 BUNDLED_XRAY = "@BUNDLED_XRAY@"
 
 #: Directory with the translations (gettext domain "NetworkManager-vless").
+CLI = "@BINDIR@/nm-vless"
 LOCALEDIR = "@LOCALEDIR@"

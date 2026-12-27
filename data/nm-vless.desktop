@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Xray VPN
+Name[ru]=Xray VPN
+Comment=Manage VPN servers and subscriptions
+Comment[ru]=Управление серверами VPN и подписками
+Exec=nm-vless manage
+Icon=network-vpn
+Terminal=false
+Categories=Network;
+Keywords=VPN;VLESS;Trojan;Shadowsocks;NetworkManager;

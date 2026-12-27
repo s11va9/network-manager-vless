@@ -2,7 +2,7 @@
 """Xray-core integration: locating the binary and generating its configuration.
 
 The generated configuration contains a single TUN inbound attached to a device
-created by the service (``XRAY_TUN_FD``) and a single VLESS outbound. Xray does
+created by the service (``XRAY_TUN_FD``) and a single validated proxy outbound. Xray does
 not configure addresses or routes; NetworkManager does.
 """
 
@@ -62,6 +62,25 @@ class XrayError(RuntimeError):
     """The xray binary is missing, unsafe or failed to run."""
 
 
+def safe_message(line: str) -> str:
+    """Only emit fixed diagnostics. Core output can contain credentials and request paths."""
+    for category in (
+        "connection refused",
+        "connection reset",
+        "network is unreachable",
+        "no such host",
+        "i/o timeout",
+        "certificate",
+        "authentication failed",
+        "failed to start",
+        "panic:",
+        "invalid config",
+    ):
+        if category in line.lower():
+            return category.rstrip(":")
+    return ""
+
+
 def check_binary(path: str | os.PathLike[str]) -> Path:
     """Ensure *path* is a regular executable file that only root can modify.
 
@@ -78,7 +97,7 @@ def check_binary(path: str | os.PathLike[str]) -> Path:
     for item in (resolved, *resolved.parents):
         item_info = item.stat()
         if item_info.st_uid != 0 or item_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            if item_info.st_mode & stat.S_ISVTX and item != resolved:
+            if item_info.st_uid == 0 and item_info.st_mode & stat.S_ISVTX and item != resolved:
                 continue  # sticky directory such as /tmp: entries are protected
             raise XrayError(f"{item} must be owned by root and not writable by others")
     return resolved
@@ -220,9 +239,18 @@ def build_config(
     """
     if not is_ip_address(connect_address):
         raise XrayError("connect_address must be an IP address")
-    user: dict[str, Any] = {"id": server.uuid, "encryption": server.encryption}
-    if server.flow:
-        user["flow"] = server.flow
+    # Xray 26.12.22 rejects the legacy vnext/servers arrays. The flat schema
+    # also works with earlier supported cores and leaves stored profiles intact.
+    endpoint: dict[str, Any] = {"address": connect_address, "port": server.port}
+    if server.protocol == "vless":
+        endpoint["id"] = server.uuid
+        endpoint["encryption"] = server.encryption
+        if server.flow:
+            endpoint["flow"] = server.flow
+    else:
+        endpoint["password"] = server.password
+        if server.protocol == "shadowsocks":
+            endpoint["method"] = server.method
     return {
         "log": {"loglevel": log_level, "access": "none", "dnsLog": False},
         "inbounds": [
@@ -237,10 +265,8 @@ def build_config(
         "outbounds": [
             {
                 "tag": PROXY_OUTBOUND_TAG,
-                "protocol": "vless",
-                "settings": {
-                    "vnext": [{"address": connect_address, "port": server.port, "users": [user]}]
-                },
+                "protocol": server.protocol,
+                "settings": endpoint,
                 "streamSettings": _stream_settings(server),
             }
         ],

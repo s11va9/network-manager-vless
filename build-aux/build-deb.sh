@@ -30,15 +30,10 @@ trap 'rm -rf "$work"' EXIT
 
 tree="$work/network-manager-vless-$version"
 mkdir "$tree"
-# Copy the sources only: no build trees, caches, virtualenvs or VCS data.
-tar -C "$src" \
-    --exclude=./.git --exclude=./.venv --exclude=./build --exclude=./stage \
-    --exclude=./.aws --exclude=./.codex --exclude=./.agents --exclude='.env*' \
-    --exclude=./dist --exclude=./obj-* --exclude=__pycache__ --exclude=.pytest_cache \
-    --exclude=.mypy_cache --exclude=.ruff_cache \
-    --exclude=./BACKLOG.md \
-    --exclude=./debian/xray-bundle --exclude=./debian/network-manager-vless \
-    -cf - . | tar -C "$tree" -xf -
+# Use a separate command so a missing input fails the build even in POSIX sh.
+tar -C "$src" --no-recursion --verbatim-files-from -T "$src/build-aux/package-files" \
+    -cf "$work/source.tar"
+tar -C "$tree" -xf "$work/source.tar"
 
 python3 - "$tree/debian/changelog" "$version" "$NM_VLESS_DEB_SUFFIX" <<'PY'
 import sys

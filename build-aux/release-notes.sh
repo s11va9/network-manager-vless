@@ -4,12 +4,12 @@
 # Print the GitHub release description for VERSION: installation instructions and
 # the CHANGELOG.md section of that version.
 #
-#   build-aux/release-notes.sh 0.6.0 > notes.md
+#   build-aux/release-notes.sh 0.9.0 > notes.md
 set -eu
 
 version=${1:?usage: $0 VERSION}
 repo=https://github.com/${GITHUB_REPOSITORY:-s11va9/network-manager-vless}
-src=$(cd "$(dirname "$0")/.." && pwd)
+src=${RELEASE_SOURCE:-$(cd "$(dirname "$0")/.." && pwd)}
 
 changes=$(awk -v heading="## [$version]" '
     index($0, heading) == 1 { found = 1; next }
@@ -38,7 +38,7 @@ Ubuntu / Debian: open the matching \`.deb\`, or run
 Fedora Workstation: open the matching \`.rpm\`, or run
 \`sudo dnf install ./NetworkManager-vless-*.rpm\`.
 
-Then add a connection in **Settings → Network → VPN → + → VLESS (Xray)**.
+Then add a connection in **Settings → Network → VPN → + → Xray (VLESS, Trojan, Shadowsocks)**.
 See the [README]($repo/blob/v${version}/README.md)
 ([на русском]($repo/blob/v${version}/README.ru.md)) for subscriptions and compatibility.
 If GNOME Settings was open during an update, restart it.

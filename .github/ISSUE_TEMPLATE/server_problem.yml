@@ -4,8 +4,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Never post your `vless://` links, subscription URLs, user ids or server
-        addresses.** Describe the settings instead; they are listed below.
+        **Never post VLESS, Trojan or Shadowsocks links, subscription URLs, user IDs,
+        passwords, server names, addresses or unredacted logs.** Describe the settings instead; they are listed below.
   - type: dropdown
     id: kind
     attributes:
@@ -39,12 +39,12 @@ body:
   - type: textarea
     id: test
     attributes:
-      label: Output of `nm-vless test "<connection>"`
-      description: Checks sites through the server without connecting the VPN.
+      label: Output of `nm-vless test --redact "<connection>"` (0.9.0+)
+      description: Paste only the output. Remove the command line and review any logs first.
       render: text
   - type: textarea
     id: journal
     attributes:
       label: Log
-      description: "`journalctl -b -t nm-vless-service --since -15min`, with secrets removed."
+      description: "`journalctl -b -t nm-vless-service --since -15min`, remove all identifiers, domains, IPs, paths and secrets first."
       render: text

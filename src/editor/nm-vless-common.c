@@ -138,7 +138,9 @@ static const char *const parse_link_args[] = {"parse-link", NULL};
 char *
 nm_vless_parse_link_sync(const char *link, GCancellable *cancellable, GError **error)
 {
-    return nm_vless_cli_sync(parse_link_args, link, cancellable, error);
+    /* File imports have no local confirmation step. Pasting in the editor does. */
+    static const char *const import_args[] = {"parse-link", "--require-protection", NULL};
+    return nm_vless_cli_sync(import_args, link, cancellable, error);
 }
 
 void
@@ -188,7 +190,19 @@ nm_vless_connection_from_keyfile(const char *data, GError **error)
                  NM_SETTING_CONNECTION_TYPE,
                  NM_SETTING_VPN_SETTING_NAME,
                  NULL);
+    g_object_set(s_con, NM_SETTING_CONNECTION_AUTOCONNECT, FALSE, NULL);
+    if (!nm_setting_connection_add_permission(s_con, "user", g_get_user_name(), NULL)) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot set profile owner");
+        g_object_unref(s_con);
+        return NULL;
+    }
     nm_connection_add_setting(connection, NM_SETTING(s_con));
+    NMSetting *ip[] = {nm_setting_ip4_config_new(), nm_setting_ip6_config_new()};
+    for (guint i = 0; i < G_N_ELEMENTS(ip); i++) {
+        g_object_set(ip[i], NM_SETTING_IP_CONFIG_METHOD, "auto",
+                     NM_SETTING_IP_CONFIG_DNS_PRIORITY, NM_VLESS_DNS_PRIORITY, NULL);
+        nm_connection_add_setting(connection, ip[i]);
+    }
 
     s_vpn = NM_SETTING_VPN(nm_setting_vpn_new());
     g_object_set(s_vpn, NM_SETTING_VPN_SERVICE_TYPE, NM_VLESS_SERVICE_TYPE, NULL);
@@ -220,7 +234,9 @@ nm_vless_find_link(const char *text)
     for (guint i = 0; lines[i]; i++) {
         char *line = g_strstrip(lines[i]);
 
-        if (g_ascii_strncasecmp(line, "vless://", strlen("vless://")) == 0)
+        if (g_ascii_strncasecmp(line, "vless://", 8) == 0
+            || g_ascii_strncasecmp(line, "trojan://", 9) == 0
+            || g_ascii_strncasecmp(line, "ss://", 5) == 0)
             return g_strdup(line);
     }
     return NULL;

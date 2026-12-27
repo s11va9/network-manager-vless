@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Create and manage VLESS connection profiles through libnm (unprivileged side)."""
+"""Create and manage Xray VPN connection profiles through libnm (unprivileged side)."""
 
 from __future__ import annotations
 
@@ -62,15 +62,13 @@ def server_key(server: VlessServer) -> str:
     Excludes the user id and display name, so rotating credentials or renaming a
     server updates the existing profile instead of replacing it.
     """
-    return _hash_key(
-        (server.address, str(server.port), server.network, server.path, server.service_name)
-    )
+    return data_server_key(settings.server_to_items(server)[0])
 
 
 def data_server_key(data: Mapping[str, str]) -> str:
     """:func:`server_key` of the server described by a profile's ``vpn.data``."""
     keys = settings.SERVER_KEYS
-    return _hash_key(
+    parts = tuple(
         data.get(keys[attr], default)
         for attr, default in (
             ("address", ""),
@@ -80,6 +78,8 @@ def data_server_key(data: Mapping[str, str]) -> str:
             ("service_name", ""),
         )
     )
+    protocol = data.get("protocol", "vless")
+    return _hash_key(parts if protocol == "vless" else (protocol, *parts))
 
 
 def user_data(connection: NM.Connection, key: str) -> str | None:
@@ -125,6 +125,10 @@ def _drop_legacy_user_data(connection: NM.Connection) -> None:
 
 def _prefer_tunnel_dns(connection: NM.Connection) -> None:
     """Keep DNS in the tunnel unless the user set a DNS priority of their own."""
+    if connection.get_setting_ip4_config() is None:
+        connection.add_setting(NM.SettingIP4Config(method=NM.SETTING_IP4_CONFIG_METHOD_AUTO))
+    if connection.get_setting_ip6_config() is None:
+        connection.add_setting(NM.SettingIP6Config(method=NM.SETTING_IP6_CONFIG_METHOD_AUTO))
     for setting in (connection.get_setting_ip4_config(), connection.get_setting_ip6_config()):
         if setting is not None and setting.get_dns_priority() == 0:
             setting.props.dns_priority = TUNNEL_DNS_PRIORITY
@@ -193,7 +197,19 @@ def build_connection(
     connection.get_setting_connection().props.id = server.name
 
     data, secrets = settings.server_to_items(server)
-    s_vpn = NM.SettingVpn(service_type=SERVICE_TYPE)
+    s_vpn = connection.get_setting_vpn()
+    if s_vpn is None:
+        s_vpn = NM.SettingVpn(service_type=SERVICE_TYPE)
+    else:
+        previous = vpn_data(connection)
+        credential = settings.secret_key(previous)
+        if previous.get(f"{credential}-flags", "0") != "0":
+            raise NMError("secret is managed by a user agent, update this profile manually")
+        for old_key in list(s_vpn.get_data_keys()):
+            if old_key in settings.KNOWN_DATA_KEYS:
+                s_vpn.remove_data_item(old_key)
+        s_vpn.remove_secret(credential)
+
     for item_key, value in {
         **data,
         **tunnel_items,
@@ -202,13 +218,14 @@ def build_connection(
         s_vpn.add_data_item(item_key, value)
     for item_key, value in secrets.items():
         s_vpn.add_secret(item_key, value)
-    connection.add_setting(s_vpn)
+    if base is None:
+        connection.add_setting(s_vpn)
     _drop_legacy_user_data(connection)
 
     try:
         connection.verify()
-    except GLib.Error as exc:
-        raise NMError(f"invalid connection profile: {exc.message}") from exc
+    except GLib.Error:
+        raise NMError("invalid connection profile") from None
     return connection
 
 
@@ -218,8 +235,8 @@ class NMSession:
     def __init__(self) -> None:
         try:
             self._client = NM.Client.new(None)
-        except GLib.Error as exc:
-            raise NMError(f"cannot connect to NetworkManager: {exc.message}") from exc
+        except GLib.Error:
+            raise NMError("cannot connect to NetworkManager") from None
 
     @property
     def client(self) -> NM.Client:
@@ -240,7 +257,12 @@ class NMSession:
         loop.run()
         if "error" in outcome:
             error: GLib.Error = outcome["error"]
-            raise NMError(error.message) from error
+            # D-Bus messages can include profile names, credentials or paths.
+            if error.matches(NM.agent_manager_error_quark(), NM.AgentManagerError.NOSECRETS):
+                raise NMError("NetworkManager could not retrieve the VPN secret") from None
+            if error.matches(NM.settings_error_quark(), NM.SettingsError.PERMISSIONDENIED):
+                raise NMError("NetworkManager denied permission") from None
+            raise NMError("NetworkManager operation failed") from None
         value: _T = outcome["value"]
         return value
 
@@ -257,9 +279,9 @@ class NMSession:
             c for c in self.vless_connections() if name_or_uuid in (c.get_uuid(), c.get_id())
         ]
         if not matches:
-            raise NMError(f"no VLESS connection named {name_or_uuid!r}")
+            raise NMError("no matching Xray VPN connection")
         if len(matches) > 1:
-            raise NMError(f"{name_or_uuid!r} is ambiguous, use the connection UUID")
+            raise NMError("ambiguous name, use the connection UUID")
         remote: NM.RemoteConnection = matches[0]
         return remote
 
@@ -294,6 +316,21 @@ class NMSession:
             lambda conn, result: conn.update2_finish(result),
         )
 
+    def detach(self, remote: NM.RemoteConnection) -> None:
+        clone = NM.SimpleConnection.new_clone(remote)
+        vpn = clone.get_setting_vpn()
+        for key in settings.SUBSCRIPTION_KEYS:
+            vpn.remove_data_item(key)
+        _drop_legacy_user_data(clone)
+        data = vpn_data(remote)
+        key = settings.secret_key(data)
+        if data.get(f"{key}-flags", "0") == "0":
+            secret = self.secrets(remote).get(key)
+            if not secret:
+                raise NMError("cannot detach without the saved secret")
+            vpn.add_secret(key, secret)
+        self.update(remote, clone)
+
     def delete(self, remote: NM.RemoteConnection) -> None:
         self._call(
             lambda cb: remote.delete_async(None, cb),
@@ -313,8 +350,10 @@ class NMSession:
 
 def leaks_dns(connection: NM.Connection) -> bool:
     """True if the profile's DNS priority lets other interfaces answer queries."""
-    s_ip4 = connection.get_setting_ip4_config()
-    return s_ip4 is None or s_ip4.get_dns_priority() >= 0
+    families = [connection.get_setting_ip4_config()]
+    if vpn_data(connection).get("ipv6", "yes").lower() not in ("no", "false", "0"):
+        families.append(connection.get_setting_ip6_config())
+    return any(s is None or s.get_dns_priority() >= 0 for s in families)
 
 
 def owned_by_subscription(

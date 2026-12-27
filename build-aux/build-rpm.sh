@@ -35,14 +35,11 @@ mkdir -p "$work/SOURCES" "$work/SPECS"
 "$src/build-aux/fetch-xray.sh" "$arch" "$work/xray-bundle"
 cp "$work/xray-bundle/xray" "$work/xray-bundle/xray-LICENSE" "$work/SOURCES/"
 render_spec > "$work/SPECS/NetworkManager-vless.spec"
-tar -C "$src" \
-    --exclude=./.git --exclude=./.venv --exclude=./build --exclude=./stage \
-    --exclude=./.aws --exclude=./.codex --exclude=./.agents --exclude='.env*' \
-    --exclude=./dist --exclude=./obj-* --exclude=__pycache__ --exclude=.pytest_cache \
-    --exclude=.mypy_cache --exclude=.ruff_cache --exclude=./BACKLOG.md \
-    --exclude=./debian/xray-bundle --exclude=./debian/network-manager-vless \
+# Copy only reviewed build inputs, including when building from a checkout
+# with untracked or ignored credentials. Never recursively expand directories.
+tar -C "$src" --no-recursion --verbatim-files-from -T "$src/build-aux/package-files" \
     --transform="s,^\.,network-manager-vless-$version," \
-    -czf "$work/SOURCES/network-manager-vless-$version.tar.gz" .
+    -czf "$work/SOURCES/network-manager-vless-$version.tar.gz"
 rpmbuild -bb --define "_topdir $work" --define '_smp_build_ncpus 2' \
     "$work/SPECS/NetworkManager-vless.spec"
 

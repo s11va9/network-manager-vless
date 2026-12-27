@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Parse and format ``vless://`` share links.
+"""Parse and format VLESS, Trojan and Shadowsocks share links.
 
 The format is the de-facto standard shared by Xray-based clients, see
 https://github.com/XTLS/Xray-core/discussions/716.
@@ -11,6 +11,7 @@ Error messages never contain the user id, which is a credential.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import ipaddress
 import json
@@ -28,6 +29,7 @@ __all__ = [
     "SECURITIES",
     "XHTTP_MODES",
     "LinkError",
+    "Server",
     "VlessServer",
     "format_link",
     "is_ip_address",
@@ -70,11 +72,6 @@ def is_ip_address(value: str) -> bool:
     return True
 
 
-def _short(value: str, limit: int = 32) -> str:
-    """Shorten an untrusted value for use in an error message."""
-    return value if len(value) <= limit else value[:limit] + "…"
-
-
 def _check_text(name: str, value: str, *, max_len: int = _MAX_TEXT, spaces: bool = True) -> None:
     if len(value) > max_len:
         raise LinkError(f"{name} is too long")
@@ -85,10 +82,10 @@ def _check_text(name: str, value: str, *, max_len: int = _MAX_TEXT, spaces: bool
 
 
 def _check_hostname(name: str, value: str) -> None:
-    if is_ip_address(value):
+    if is_ip_address(value) and "%" not in value:
         return
     if len(value) > 253 or not _HOSTNAME_RE.fullmatch(value):  # noqa: PLR2004 - DNS limit
-        raise LinkError(f"{name} is not a valid host name: {_short(value)!r}")
+        raise LinkError(f"{name} is not a valid host name")
 
 
 def _normalize_host(value: str) -> str:
@@ -98,8 +95,8 @@ def _normalize_host(value: str) -> str:
         return str(ipaddress.ip_address(value))
     try:
         return value.encode("idna").decode("ascii").lower()
-    except UnicodeError as exc:
-        raise LinkError(f"invalid host name: {_short(value)!r}") from exc
+    except UnicodeError:
+        raise LinkError("invalid host name") from None
 
 
 def _check_user_id(value: str) -> None:
@@ -112,9 +109,9 @@ def _check_user_id(value: str) -> None:
         _check_text("user id", value, spaces=False)
 
 
-@dataclass(frozen=True, slots=True)
-class VlessServer:
-    """A validated description of one VLESS server.
+@dataclass(frozen=True, slots=True, repr=False)
+class Server:
+    """A validated endpoint with exactly one protocol-specific credential.
 
     Attribute names follow Xray-core terminology. Transport-specific fields that
     do not apply to the chosen ``network`` or ``security`` must be empty.
@@ -123,7 +120,7 @@ class VlessServer:
     name: str
     address: str
     port: int
-    uuid: str = field(repr=False)
+    uuid: str = field(default="", repr=False)
     encryption: str = "none"
     flow: str = ""
     network: str = "tcp"
@@ -139,6 +136,17 @@ class VlessServer:
     service_name: str = ""
     mode: str = ""
     extra: str = ""
+    protocol: str = "vless"
+    password: str = field(default="", repr=False)
+    method: str = ""
+
+    @property
+    def credential(self) -> str:
+        return self.uuid if self.protocol == "vless" else self.password
+
+    @property
+    def unprotected(self) -> bool:
+        return self.protocol == "vless" and self.security == "none" and self.encryption == "none"
 
     def __post_init__(self) -> None:
         self._validate_endpoint()
@@ -158,15 +166,33 @@ class VlessServer:
         _check_hostname("address", self.address)
         if isinstance(self.port, bool) or not 1 <= self.port <= 65535:  # noqa: PLR2004
             raise LinkError("port must be in range 1-65535")
-        _check_user_id(self.uuid)
-        if not _ENCRYPTION_RE.fullmatch(self.encryption):
+        if self.protocol == "vless":
+            if self.password or self.method:
+                raise LinkError("unexpected password or cipher for VLESS")
+            _check_user_id(self.uuid)
+        elif self.protocol in ("trojan", "shadowsocks"):
+            if self.uuid or self.flow or self.encryption != "none" or not self.password:
+                raise LinkError("expected a password without VLESS options")
+            _check_text("password", self.password)
+            if self.protocol == "trojan":
+                if self.security == "none" or self.method:
+                    raise LinkError("Trojan requires TLS or REALITY and no cipher option")
+            else:
+                if self.network != "tcp" or self.security != "none":
+                    raise LinkError("unsupported Shadowsocks transport")
+                _check_cipher(self.method, self.password)
+        else:
+            raise LinkError("unsupported protocol")
+        if not _ENCRYPTION_RE.fullmatch(self.encryption) or (
+            self.encryption != "none" and not self.encryption.startswith("mlkem768x25519plus.")
+        ):
             raise LinkError("invalid encryption value")
 
     def _validate_security(self) -> None:
         if self.security not in SECURITIES:
-            raise LinkError(f"unsupported security {_short(self.security)!r}")
+            raise LinkError("unsupported security")
         if self.flow not in FLOWS:
-            raise LinkError(f"unsupported flow {_short(self.flow)!r}")
+            raise LinkError("unsupported flow")
         if self.flow and (self.network != "tcp" or self.security == "none"):
             raise LinkError(f"flow {self.flow!r} requires tcp transport with tls or reality")
 
@@ -175,9 +201,10 @@ class VlessServer:
                 raise LinkError("sni, fingerprint and alpn require tls or reality")
         else:
             if self.sni:
+                _check_hostname("sni", self.sni)
                 _check_text("sni", self.sni, max_len=253, spaces=False)
             if self.fingerprint and not _TOKEN_RE.fullmatch(self.fingerprint):
-                raise LinkError(f"invalid fingerprint {_short(self.fingerprint)!r}")
+                raise LinkError("invalid fingerprint")
 
         if len(self.alpn) > _MAX_ALPN or any(not _TOKEN_RE.fullmatch(a) for a in self.alpn):
             raise LinkError("invalid alpn list")
@@ -197,7 +224,7 @@ class VlessServer:
 
     def _validate_transport(self) -> None:
         if self.network not in NETWORKS:
-            raise LinkError(f"unsupported transport {_short(self.network)!r}")
+            raise LinkError("unsupported transport")
 
         if self.network in _PATH_NETWORKS:
             _check_text("path", self.path, spaces=False)
@@ -213,7 +240,7 @@ class VlessServer:
 
         allowed_modes = {"xhttp": XHTTP_MODES, "grpc": GRPC_MODES}.get(self.network, ("",))
         if self.mode not in allowed_modes:
-            raise LinkError(f"unsupported mode {_short(self.mode)!r} for {self.network}")
+            raise LinkError(f"unsupported mode for {self.network}")
 
         if self.extra:
             if self.network != "xhttp":
@@ -222,34 +249,116 @@ class VlessServer:
                 raise LinkError("extra is too long")
             try:
                 extra = json.loads(self.extra)
-            except json.JSONDecodeError as exc:
-                raise LinkError("extra is not valid JSON") from exc
+            except (ValueError, RecursionError):
+                raise LinkError("extra is not valid JSON") from None
             if not isinstance(extra, dict):
                 raise LinkError("extra must be a JSON object")
+            for key, value in extra.items():
+                if key in ("noGRPCHeader", "noSSEHeader") and isinstance(value, bool):
+                    continue
+                if key in (
+                    "xPaddingBytes",
+                    "scMaxEachPostBytes",
+                    "scMinPostsIntervalMs",
+                ) and re.fullmatch(r"[0-9]{1,7}(?:-[0-9]{1,7})?", str(value)):
+                    continue
+                raise LinkError("unsupported or sensitive XHTTP extra field")
+
+
+VlessServer = Server  # public API before 0.7
+SCHEMES: Final = ("vless", "trojan", "ss")
+SS_KEYS: Final = {
+    "2022-blake3-aes-128-gcm": 16,
+    "2022-blake3-aes-256-gcm": 32,
+    "2022-blake3-chacha20-poly1305": 32,
+}
+SS_METHODS: Final = ("aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", *SS_KEYS)
+
+
+def _check_cipher(method: str, password: str) -> None:
+    if method not in SS_METHODS:
+        raise LinkError("unsupported Shadowsocks cipher")
+    if method in SS_KEYS:
+        try:
+            keys = password.split(":")
+            if all(
+                len(base64.b64decode(key, validate=True)) == SS_KEYS[method] for key in keys
+            ) and (len(keys) == 1 or "aes" in method):
+                return
+        except ValueError:
+            pass
+        raise LinkError("invalid Shadowsocks 2022 key length or encoding")
+
+
+def _decode64(value: str) -> str:
+    try:
+        return base64.b64decode(
+            value + "=" * (-len(value) % 4), altchars=b"-_", validate=True
+        ).decode()
+    except ValueError:
+        raise LinkError("malformed Shadowsocks encoding") from None
+
+
+def _parse_ss(link: str) -> Server:
+    raw, _, fragment = link[5:].partition("#")
+    raw, _, query = raw.partition("?")
+    if query:
+        raise LinkError("Shadowsocks plugins and extensions are not supported")
+    legacy = "@" not in raw
+    if legacy:
+        raw = _decode64(raw)
+    auth, sep, host = raw.rpartition("@")
+    if not sep or "@" in host or any(c in host.rstrip("/") for c in "/?#"):
+        raise LinkError("invalid Shadowsocks endpoint")
+    if not legacy:
+        auth = unquote(auth, errors="strict") if ":" in auth else _decode64(unquote(auth))
+    method, _, password = auth.partition(":")
+    endpoint = urlsplit("//" + host)
+    if not endpoint.hostname or not endpoint.port:
+        raise LinkError("missing Shadowsocks address or port")
+    return Server(
+        name=unquote(fragment).strip() or host.rstrip("/"),
+        address=_normalize_host(endpoint.hostname),
+        port=endpoint.port,
+        protocol="shadowsocks",
+        password=password,
+        method=method,
+    )
 
 
 def _first_values(query: str) -> dict[str, str]:
     params: dict[str, str] = {}
+    if query.count("&") > 128:  # noqa: PLR2004 - URI parameter limit
+        raise LinkError("too many link parameters")
     for key, value in parse_qsl(query, keep_blank_values=True):
+        if key in params and params[key] != value.strip():
+            raise LinkError("conflicting link parameters")
         params.setdefault(key, value.strip())
     return params
 
 
 def parse_link(link: str) -> VlessServer:
-    """Parse a ``vless://`` link into a validated :class:`VlessServer`.
+    """Parse a VLESS, Trojan or Shadowsocks link into a validated server.
 
     Parameters that do not apply to the selected transport are ignored, as other
     clients do. Features that would silently change security (for example
     ``allowInsecure``) are rejected instead.
     """
+    link = link.strip()
+    _check_text("link", link, max_len=65535)
     try:
-        parts = urlsplit(link.strip())
-        port = parts.port
-    except ValueError as exc:
-        raise LinkError("malformed link") from exc
+        if link[:5].lower() == "ss://":
+            return _parse_ss(link)
+        parts = urlsplit(link)
 
-    if parts.scheme.lower() != "vless":
-        raise LinkError("not a vless:// link")
+        port = parts.port
+    except LinkError:
+        raise
+    except ValueError:
+        raise LinkError("malformed link") from None
+
+    if parts.scheme not in ("vless", "trojan"):
+        raise LinkError("not a vless:// link, trojan:// link or ss:// link")
     if not parts.username:
         raise LinkError("missing user id")
     if parts.password is not None:
@@ -260,13 +369,14 @@ def parse_link(link: str) -> VlessServer:
         raise LinkError("missing port")
 
     user_id = unquote(parts.username)
-    with contextlib.suppress(ValueError):  # custom ids are validated by VlessServer
-        user_id = str(uuidlib.UUID(user_id))
+    if parts.scheme == "vless":
+        with contextlib.suppress(ValueError):
+            user_id = str(uuidlib.UUID(user_id))
 
     params = _first_values(parts.query)
     network = params.get("type", "").lower() or "tcp"
     network = _NETWORK_ALIASES.get(network, network)
-    security = params.get("security", "").lower() or "none"
+    security = params.get("security", "").lower() or ("tls" if parts.scheme == "trojan" else "none")
 
     if params.get("allowInsecure", "").lower() in _TRUE_VALUES or (
         params.get("insecure", "").lower() in _TRUE_VALUES
@@ -280,7 +390,8 @@ def parse_link(link: str) -> VlessServer:
         "name": unquote(parts.fragment).strip() or f"{address}:{port}",
         "address": address,
         "port": port,
-        "uuid": user_id,
+        "protocol": parts.scheme,
+        "uuid" if parts.scheme == "vless" else "password": user_id,
         "encryption": params.get("encryption", "") or "none",
         "flow": params.get("flow", "") if network == "tcp" else "",
         "network": network,
@@ -308,16 +419,27 @@ def parse_link(link: str) -> VlessServer:
         fields["mode"] = params.get("mode", "").lower()
     if network == "xhttp" and params.get("extra"):
         try:
+            if len(params["extra"]) > _MAX_EXTRA:
+                raise LinkError("extra is too long")
             extra = json.loads(params["extra"])
-        except json.JSONDecodeError as exc:
-            raise LinkError("extra is not valid JSON") from exc
+        except (ValueError, RecursionError):
+            raise LinkError("extra is not valid JSON") from None
         fields["extra"] = json.dumps(extra, separators=(",", ":"), sort_keys=True)
 
     return VlessServer(**fields)  # type: ignore[arg-type]
 
 
 def format_link(server: VlessServer) -> str:
-    """Format *server* as a ``vless://`` link; ``parse_link`` restores it exactly."""
+    """Format *server* as a share link; ``parse_link`` restores it exactly."""
+    if server.protocol == "shadowsocks":
+        auth = f"{server.method}:{quote(server.password, safe='')}"
+        if server.method not in SS_KEYS:
+            auth = (
+                base64.urlsafe_b64encode(f"{server.method}:{server.password}".encode())
+                .decode()
+                .rstrip("=")
+            )
+        return f"ss://{auth}@{server.endpoint}#{quote(server.name)}"
     params: list[tuple[str, str]] = [
         ("encryption", server.encryption),
         ("type", server.network),
@@ -338,5 +460,8 @@ def format_link(server: VlessServer) -> str:
         ("extra", server.extra),
     ]
     params.extend((key, value) for key, value in optional if value)
+    if server.protocol == "trojan":
+        params = params[1:]
     query = urlencode(params, quote_via=quote)
-    return f"vless://{quote(server.uuid, safe='')}@{server.endpoint}?{query}#{quote(server.name)}"
+    auth = quote(server.credential, safe="")
+    return f"{server.protocol}://{auth}@{server.endpoint}?{query}#{quote(server.name)}"

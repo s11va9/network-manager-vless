@@ -29,3 +29,11 @@ def test_report_to_keyfile() -> None:
 def test_test_command_only_accepts_https(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["test", "Server", "http://example.org/"]) == 1
     assert "only https:// URLs" in capsys.readouterr().err
+
+
+def test_probe_refuses_root(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("nm_vless.cli.os.geteuid", lambda: 0)
+    assert cli.main(["test", "Server"]) == 1
+    assert "without sudo" in capsys.readouterr().err

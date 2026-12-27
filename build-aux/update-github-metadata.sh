@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Apply the curated GitHub About description and topics after publishing 0.6.0.
+# Apply the curated GitHub About description and topics after publishing the version they describe.
 # Requires `gh auth login` with administration access to the repository.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)

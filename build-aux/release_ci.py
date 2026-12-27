@@ -146,6 +146,7 @@ def wait_for_ci(
     *,
     timeout: float = 3600,
     grace: float = 60,
+    allow_dispatch: bool = True,
     now: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
@@ -163,6 +164,8 @@ def wait_for_ci(
                 return run["id"]
         missing = run is None or run["status"] == "completed"
         if missing and not dispatched and now() - started >= grace:
+            if not allow_dispatch:
+                raise ReleaseError("no reusable CI artifacts, run CI before the read-only dry run")
             if api.tag_sha(tag) != sha:
                 raise ReleaseError("version tag changed while waiting for CI")
             print("No reusable CI artifacts; dispatching CI once for the tag", file=sys.stderr)
@@ -172,7 +175,29 @@ def wait_for_ci(
     raise ReleaseError("timed out waiting for CI; rerun Release after CI completes")
 
 
-def validate_packages(directory: Path, tag: str) -> None:
+def check_metadata(package: Path) -> None:
+    """Compare native headers against the allowlisted filename, without installing."""
+    if package.suffix == ".deb":
+        command = [
+            "/usr/bin/dpkg-deb",
+            "--show",
+            "--showformat=" + "${Package}_${Version}_${Architecture}.deb",
+            str(package),
+        ]
+    else:
+        command = [
+            "/usr/bin/rpm",
+            "-qp",
+            "--queryformat",
+            "%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm",
+            str(package),
+        ]
+    result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
+    if result.stdout != package.name:
+        raise ReleaseError(f"package metadata mismatch: {package.name}")
+
+
+def validate_packages(directory: Path, tag: str, *, metadata: bool = False) -> None:
     version = version_from_tag(tag)
     expected = {
         f"network-manager-vless_{version}+{distro}_{arch}.deb"
@@ -191,6 +216,8 @@ def validate_packages(directory: Path, tag: str) -> None:
     for path in files:
         if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             raise ReleaseError(f"invalid package file: {path.name}")
+        if metadata:
+            check_metadata(path)
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         checksums.append(f"{digest}  {path.name}\n")
@@ -203,6 +230,8 @@ def main() -> int:
     for name in ("tag", "wait", "validate"):
         command = commands.add_parser(name)
         command.add_argument("--tag", required=True)
+        if name == "wait":
+            command.add_argument("--read-only", action="store_true")
         if name in {"tag", "wait"}:
             command.add_argument("--sha", required=name == "wait")
         else:
@@ -210,7 +239,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "validate":
-            validate_packages(args.directory, args.tag)
+            validate_packages(args.directory, args.tag, metadata=True)
         else:
             api = GitHub(os.environ.get("GITHUB_REPOSITORY", ""))
             if args.command == "tag":
@@ -219,7 +248,8 @@ def main() -> int:
                     raise ReleaseError("version tag changed after CI selection")
                 print(f"sha={sha}")
             else:
-                print(f"run_id={wait_for_ci(api, args.tag, args.sha)}")
+                run_id = wait_for_ci(api, args.tag, args.sha, allow_dispatch=not args.read_only)
+                print(f"run_id={run_id}")
     except (ReleaseError, subprocess.CalledProcessError, OSError) as error:
         print(f"release: {error}", file=sys.stderr)
         return 1

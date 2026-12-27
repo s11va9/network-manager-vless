@@ -6,6 +6,8 @@
   <object class="GtkSizeGroup" id="labels">
     <property name="mode">horizontal</property>
     <widgets>
+      <widget name="protocol_label"/>
+      <widget name="method_label"/>
       <widget name="address_label"/>
       <widget name="port_label"/>
       <widget name="uuid_label"/>
@@ -68,8 +70,12 @@
             <property name="spacing">6</property>
             <child>
               <object class="GtkEntry" id="link_entry">
+                <property name="visibility">False</property>
+                <property name="secondary-icon-name">view-reveal-symbolic</property>
+                <property name="secondary-icon-tooltip-text" translatable="yes">Show or hide link</property>
+                <property name="max-length">65535</property>
                 <property name="hexpand">True</property>
-                <property name="placeholder-text" translatable="yes">Paste a vless:// link or an https:// subscription URL</property>
+                <property name="placeholder-text" translatable="yes">VLESS, Trojan, Shadowsocks or HTTPS subscription</property>
                 <property name="input-purpose">url</property>
               </object>
             </child>
@@ -91,6 +97,14 @@
       </object>
     </child>
 
+    <child>
+      <object class="GtkButton" id="manage_button">
+        <property name="label" translatable="yes">Manage servers and subscriptions</property>
+        <property name="halign">start</property>
+        <style><class name="flat"/></style>
+      </object>
+    </child>
+
     <!-- Server -->
     <child>
       <object class="GtkBox">
@@ -101,6 +115,34 @@
             <property name="label" translatable="yes">Server</property>
             <property name="xalign">0</property>
             <style><class name="heading"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <property name="spacing">12</property>
+            <child><object class="GtkLabel" id="protocol_label">
+              <property name="label" translatable="yes">_Protocol</property>
+              <property name="use-underline">True</property>
+              <property name="mnemonic-widget">protocol_dropdown</property>
+              <property name="xalign">1</property>
+            </object></child>
+            <child><object class="GtkDropDown" id="protocol_dropdown">
+              <property name="hexpand">True</property>
+            </object></child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="method_row">
+            <property name="spacing">12</property>
+            <child><object class="GtkLabel" id="method_label">
+              <property name="label" translatable="yes">_Cipher</property>
+              <property name="use-underline">True</property>
+              <property name="mnemonic-widget">method_dropdown</property>
+              <property name="xalign">1</property>
+            </object></child>
+            <child><object class="GtkDropDown" id="method_dropdown">
+              <property name="hexpand">True</property>
+            </object></child>
           </object>
         </child>
         <child>
@@ -166,7 +208,7 @@
 
     <!-- Security -->
     <child>
-      <object class="GtkBox">
+      <object class="GtkBox" id="security_group">
         <property name="orientation">vertical</property>
         <property name="spacing">6</property>
         <child>
@@ -316,7 +358,7 @@
 
     <!-- Transport -->
     <child>
-      <object class="GtkBox">
+      <object class="GtkBox" id="transport_group">
         <property name="orientation">vertical</property>
         <property name="spacing">6</property>
         <child>
@@ -460,6 +502,22 @@
 
     <!-- Advanced -->
     <child>
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child><object class="GtkCheckButton" id="kill_check">
+          <property name="label" translatable="yes">Kill switch · Block traffic outside this VPN</property>
+        </object></child>
+        <child><object class="GtkLabel" id="kill_hint">
+          <property name="xalign">0</property>
+          <property name="wrap">True</property>
+          <property name="max-width-chars">48</property>
+          <property name="label" translatable="yes">Applies to all users. If Xray fails, run sudo nm-vless unlock to restore access.</property>
+          <style><class name="dim-label"/></style>
+        </object></child>
+      </object>
+    </child>
+    <child>
       <object class="GtkExpander" id="advanced_expander">
         <property name="label" translatable="yes">Advanced</property>
         <child>
@@ -467,8 +525,25 @@
             <property name="orientation">vertical</property>
             <property name="spacing">6</property>
             <property name="margin-top">6</property>
+            <child><object class="GtkLabel">
+              <property name="label" translatable="yes">Direct connections outside VPN and kill switch</property>
+              <property name="xalign">0</property>
+            </object></child>
+            <child><object class="GtkEntry" id="bypass_entry">
+              <property name="placeholder-text">192.168.1.0/24, intranet.example.org</property>
+            </object></child>
+            <child><object class="GtkLabel">
+              <property name="xalign">0</property>
+              <property name="wrap">True</property>
+              <property name="max-width-chars">48</property>
+              <property name="label" translatable="yes">Names are resolved before connecting. All sites sharing those IPs bypass the VPN.</property>
+              <style><class name="dim-label"/></style>
+            </object></child>
+            <child><object class="GtkCheckButton" id="plain_check">
+              <property name="label" translatable="yes">Allow unencrypted VLESS on a trusted network</property>
+            </object></child>
             <child>
-              <object class="GtkBox">
+              <object class="GtkBox" id="encryption_row">
                 <property name="spacing">12</property>
                 <child>
                   <object class="GtkLabel" id="encryption_label">

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Xray-core release bundled in packages. Update the version and all checksums together;
 # checksums are the SHA2-256 values published in the release's .dgst files.
-version=v26.7.28
-amd64=Xray-linux-64.zip 8195d909f1109b8f3d99eefe401a3c451d7bf4af71f24d3815420f77e5dd2a40
-arm64=Xray-linux-arm64-v8a.zip f5698bb218ada3b4022db26fafc39601c5f53b46b19eb76c9616325985807501
+version=v26.12.22
+amd64=Xray-linux-64.zip 70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e
+arm64=Xray-linux-arm64-v8a.zip 8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6

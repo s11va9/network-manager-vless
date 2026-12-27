@@ -42,11 +42,12 @@ def test_tun_inbound_and_outbound(reality_server: VlessServer) -> None:
     ]
     (outbound,) = config["outbounds"]
     assert outbound["protocol"] == "vless"
-    (vnext,) = outbound["settings"]["vnext"]
-    assert vnext == {
+    assert outbound["settings"] == {
         "address": "198.51.100.7",
         "port": 443,
-        "users": [{"id": TEST_UUID, "encryption": "none", "flow": "xtls-rprx-vision"}],
+        "id": TEST_UUID,
+        "encryption": "none",
+        "flow": "xtls-rprx-vision",
     }
     # Xray never configures routes itself and no socket is bound to an interface.
     assert "sockopt" not in outbound["streamSettings"]
@@ -109,6 +110,10 @@ def test_ready_line() -> None:
 @pytest.mark.parametrize(
     ("line", "expected"),
     [
+        (
+            "Xray 26.12.22 (Xray, Penetrates Everything.) cb0b20e (go1.27.5 linux/amd64)",
+            (26, 12, 22),
+        ),
         ("Xray 26.7.28 (Xray, Penetrates Everything.) 5ca6f4b (go1.26.5 linux/amd64)", (26, 7, 28)),
         ("Xray 25.12.8 (Xray, Penetrates Everything.)", (25, 12, 8)),
         ("V2Ray 5.1.0", None),

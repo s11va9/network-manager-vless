@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The VPN service started by NetworkManager for each VLESS connection.
+"""The VPN service started by NetworkManager for each Xray VPN connection.
 
 Lifecycle of one connection::
 
@@ -12,8 +12,8 @@ Lifecycle of one connection::
       -> report Config / Ip4Config / Ip6Config
     xray exits or Disconnect() -> stop xray, close the TUN device
 
-The service runs as root because NetworkManager starts it; the only privileged
-operation it performs is creating the TUN device.
+The service runs as root because NetworkManager starts it.
+The privileged operations are creating the TUN device and managing an optional output filter.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import os
 import pwd
 import shutil
 import signal
+import socket
 import sys
 import time
 from collections import deque
@@ -40,7 +41,7 @@ import gi
 gi.require_version("NM", "1.0")
 from gi.repository import NM, Gio, GLib
 
-from nm_vless import SERVICE_TYPE, __version__, diagnostics, settings, tun, vpnconfig, xray
+from nm_vless import SERVICE_TYPE, __version__, diagnostics, routing, settings, tun, vpnconfig, xray
 from nm_vless.glibcompat import unix_signal_add
 from nm_vless.link import VlessServer, is_ip_address
 
@@ -70,27 +71,30 @@ def _privilege_drop_prefix() -> list[str]:
     if os.geteuid() != 0:
         return []  # development mode: already unprivileged
     try:
-        pwd.getpwnam(XRAY_USER)
+        account = pwd.getpwnam(XRAY_USER)
     except KeyError:
-        LOG.warning("user %r does not exist; running xray as root (see README)", XRAY_USER)
-        return []
+        raise xray.XrayError("missing nm-vless service account") from None
+    if not account.pw_uid or not account.pw_gid:
+        raise xray.XrayError("unsafe nm-vless account (root UID/GID)")
     setpriv = shutil.which("setpriv", path=_SAFE_PATH)
     if setpriv is None:
-        LOG.warning("setpriv not found; running xray as root")
-        return []
+        raise xray.XrayError("setpriv is required to run Xray safely")
     # Only CAP_SETUID and CAP_SETGID are needed: NetworkManager.service limits its
     # CapabilityBoundingSet, so options that need CAP_SETPCAP (such as --bounding-set)
     # fail there. Switching from root to another uid clears all capabilities, and
     # --no-new-privs prevents regaining any through exec.
     return [
         setpriv,
-        f"--reuid={XRAY_USER}",
-        f"--regid={XRAY_USER}",
+        f"--reuid={account.pw_uid}",
+        f"--regid={account.pw_gid}",
         "--clear-groups",
         "--no-new-privs",
         "--inh-caps=-all",
         "--",
     ]
+
+
+_CHILDREN: set[Gio.Subprocess] = set()
 
 
 class XrayProcess:
@@ -133,6 +137,7 @@ class XrayProcess:
         # The launcher owns and closes the duplicate; the service keeps tun_fd.
         launcher.take_fd(os.dup(self._tun_fd), TUN_FD_IN_CHILD)
         self._proc = launcher.spawnv(self._argv)
+        _CHILDREN.add(self._proc)
         # Watch the process before feeding it, so an early exit is always reported
         # through on_exit together with xray's own error message.
         self._proc.wait_async(None, self._on_wait)
@@ -144,8 +149,8 @@ class XrayProcess:
         try:
             stdin.write_all(self._config, None)
             stdin.close(None)
-        except GLib.Error as exc:
-            LOG.debug("xray closed its input early: %s", exc.message)
+        except GLib.Error:
+            LOG.debug("xray closed its input early")
 
     def stop(self) -> None:
         if self._proc is None or self._exited or self._kill_source:
@@ -169,8 +174,8 @@ class XrayProcess:
         # cannot distinguish EOF from an empty line in PyGObject.
         try:
             chunk = stream.read_bytes_finish(result).get_data() or b""
-        except GLib.Error as exc:
-            LOG.debug("stopped reading xray output: %s", exc.message)
+        except GLib.Error:
+            LOG.debug("stopped reading xray output")
             chunk = b""
         if not chunk:
             if self._pending:
@@ -191,8 +196,10 @@ class XrayProcess:
         line = raw.decode("utf-8", errors="replace").rstrip()
         if not line:
             return
-        LOG.log(_xray_line_level(line), "xray: %s", line)
-        self.tail.append(line)
+        message = xray.safe_message(line)
+        if message:
+            LOG.log(_xray_line_level(line), "xray: %s", message)
+            self.tail.append(message)
         if not self._ready and xray.READY_RE.search(line):
             self._ready = True
             self._on_ready()
@@ -200,8 +207,9 @@ class XrayProcess:
     def _on_wait(self, proc: Gio.Subprocess, result: Gio.AsyncResult) -> None:
         try:
             proc.wait_finish(result)
-        except GLib.Error as exc:
-            LOG.warning("waiting for xray failed: %s", exc.message)
+        except GLib.Error:
+            LOG.warning("waiting for xray failed")
+        _CHILDREN.discard(proc)
         self._exited = True
         if self._kill_source:
             GLib.source_remove(self._kill_source)
@@ -252,12 +260,22 @@ class Session:
         self._restarts: deque[float] = deque()
         self._configured = False
         self._stopping = False
+        self._guard = False
+        self._retain_guard = False
+        self._bypass, self._hosts = routing.parse_exceptions(options.bypass)
 
     def start(self) -> None:
+        if self._stopping:
+            return
+        if self._hosts:
+            Gio.Resolver.get_default().lookup_by_name_async(
+                self._hosts.pop(), self._cancellable, self._on_exception
+            )
+            return
         if is_ip_address(self._server.address):
             self._launch(ipaddress.ip_address(self._server.address))
             return
-        LOG.info("resolving %s", self._server.address)
+        LOG.info("resolving VPN gateway")
         Gio.Resolver.get_default().lookup_by_name_async(
             self._server.address, self._cancellable, self._on_resolved
         )
@@ -276,18 +294,39 @@ class Session:
             os.close(self._tun_fd)
             self._tun_fd = -1
 
+        if self._guard and not self._retain_guard:
+            try:
+                routing.unlock()
+                self._guard = False
+            except routing.RoutingError:
+                LOG.error("kill switch cleanup failed, run sudo nm-vless unlock")
+
+    def _on_exception(self, resolver: Gio.Resolver, result: Gio.AsyncResult) -> None:
+        if self._stopping:
+            return
+        try:
+            addresses = resolver.lookup_by_name_finish(result)
+            if not addresses or len(self._bypass) + len(addresses) > routing.MAX_EXCEPTIONS:
+                self._fail("empty or excessive direct DNS exceptions")
+                return
+            self._bypass.extend(ipaddress.ip_network(a.to_string()) for a in addresses)
+        except (GLib.Error, ValueError):
+            self._fail("cannot resolve a direct DNS exception")
+            return
+        self.start()
+
     def _on_resolved(self, resolver: Gio.Resolver, result: Gio.AsyncResult) -> None:
         try:
             addresses = resolver.lookup_by_name_finish(result)
-        except GLib.Error as exc:
+        except GLib.Error:
             if not self._stopping:
-                self._fail(f"cannot resolve {self._server.address}: {exc.message}")
+                self._fail("cannot resolve VPN gateway")
             return
         parsed = [ipaddress.ip_address(a.to_string()) for a in addresses]
         # Prefer IPv4: it works on every network, IPv6 connectivity is optional.
         parsed.sort(key=lambda a: a.version)
         if not parsed:
-            self._fail(f"{self._server.address} has no addresses")
+            self._fail("VPN gateway has no addresses")
             return
         self._launch(parsed[0])
 
@@ -296,11 +335,34 @@ class Session:
             return
         self._gateway = gateway
         try:
+            for family in (4, 6):
+                routing.tunnel_routes(family, self._bypass)
+            for net in self._bypass:
+                if any(dns in net for dns in (*self._options.dns, *self._options.dns6)):
+                    raise routing.RoutingError("direct exception includes a tunnel DNS server")
+            prefix = _privilege_drop_prefix()
             self._tun_fd, self._tun_name = tun.create_tun()
+        except (xray.XrayError, routing.RoutingError) as exc:
+            self._fail(str(exc))
+            return
         except OSError as exc:
             self._fail(f"cannot create TUN device: {exc.strerror}")
             return
 
+        if self._options.kill_switch:
+            try:
+                uid = pwd.getpwnam(XRAY_USER).pw_uid
+                routing.lock(
+                    socket.if_nametoindex(self._tun_name),
+                    uid,
+                    str(gateway),
+                    self._server.port,
+                    self._bypass,
+                )
+                self._guard = True
+            except (OSError, KeyError, routing.RoutingError):
+                self._fail("cannot enable kill switch, check nftables or a previous lock")
+                return
         config = xray.build_config(
             self._server,
             connect_address=str(gateway),
@@ -309,11 +371,9 @@ class Session:
             log_level=_xray_log_level(),
         )
         self._config = json.dumps(config).encode()
-        self._argv = [*_privilege_drop_prefix(), str(self._xray_path), "run", "-config", "stdin:"]
+        self._argv = [*prefix, str(self._xray_path), "run", "-config", "stdin:"]
         LOG.info(
-            "starting xray for %s via %s (%s/%s) on %s",
-            self._server.endpoint,
-            gateway,
+            "starting xray (%s/%s) on %s",
             self._server.network,
             self._server.security,
             self._tun_name,
@@ -331,8 +391,8 @@ class Session:
         )
         try:
             self._process.start()
-        except GLib.Error as exc:
-            self._fail(f"cannot start xray: {exc.message}")
+        except GLib.Error:
+            self._fail("cannot start xray")
             return
         self._timeout_source = GLib.timeout_add_seconds(READY_TIMEOUT_S, self._on_timeout)
 
@@ -357,9 +417,17 @@ class Session:
                 has_ip6=self._options.ipv6,
             )
         )
-        plugin.set_ip4_config(vpnconfig.ip4_config(self._options, split_default=self._default4))
+        plugin.set_ip4_config(
+            vpnconfig.ip4_config(
+                self._options, split_default=self._default4, bypass=tuple(self._bypass)
+            )
+        )
         if self._options.ipv6:
-            plugin.set_ip6_config(vpnconfig.ip6_config(self._options, split_default=self._default6))
+            plugin.set_ip6_config(
+                vpnconfig.ip6_config(
+                    self._options, split_default=self._default6, bypass=tuple(self._bypass)
+                )
+            )
 
     def _on_timeout(self) -> bool:
         self._timeout_source = 0
@@ -406,6 +474,9 @@ class Session:
         if self._stopping:
             return
         LOG.error("%s", message)
+        if self._guard and self._configured:
+            self._retain_guard = True
+            LOG.error("kill switch retained after failure, run sudo nm-vless unlock")
         self.stop()
         self._plugin.report_failure()
 
@@ -429,15 +500,16 @@ class VlessPlugin(NM.VpnServicePlugin):
 
         s_vpn = connection.get_setting_vpn()
         if s_vpn is None or s_vpn.get_service_type() != SERVICE_TYPE:
-            raise _error(NM.VpnPluginError.INVALIDCONNECTION, "not a VLESS connection")
+            raise _error(NM.VpnPluginError.INVALIDCONNECTION, "not an Xray VPN connection")
         data = {key: s_vpn.get_data_item(key) for key in s_vpn.get_data_keys()}
         secrets = {key: s_vpn.get_secret(key) for key in s_vpn.get_secret_keys()}
-        for key in settings.unknown_keys(data):
-            LOG.warning("ignoring unknown setting %r", key)
+        if settings.unknown_keys(data):
+            LOG.warning("ignoring unknown VPN settings")
 
         try:
             server = settings.server_from_items(connection.get_id() or "VLESS", data, secrets)
             options = settings.tunnel_from_items(data)
+            settings.check_protection(server, options)
         except settings.SettingsError as exc:
             raise _error(NM.VpnPluginError.BADARGUMENTS, str(exc)) from exc
         try:
@@ -446,7 +518,7 @@ class VlessPlugin(NM.VpnServicePlugin):
         except xray.XrayError as exc:
             raise _error(NM.VpnPluginError.LAUNCHFAILED, str(exc)) from exc
 
-        LOG.info("connecting %r (%s)", connection.get_id(), server.endpoint)
+        LOG.info("connecting via %s", server.protocol)
         _warn_about_competing_tunnels()
         self._session = Session(
             self,
@@ -456,7 +528,8 @@ class VlessPlugin(NM.VpnServicePlugin):
             default4=_takes_default_route(connection.get_setting_ip4_config()),
             default6=_takes_default_route(connection.get_setting_ip6_config()),
         )
-        self._session.start()
+        # Report asynchronous failures after Connect has returned to libnm.
+        GLib.idle_add(self._session.start)
         return True
 
     def do_disconnect(self) -> bool:
@@ -471,8 +544,8 @@ class VlessPlugin(NM.VpnServicePlugin):
         self.failure(NM.VpnPluginFailure.CONNECT_FAILED)
         try:
             self.disconnect()
-        except GLib.Error as exc:
-            LOG.debug("disconnect after failure: %s", exc.message)
+        except GLib.Error:
+            LOG.debug("disconnect after failure failed")
         self._session = None
 
 
@@ -549,7 +622,7 @@ def _log_level_from_env() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="NetworkManager VPN service for VLESS")
+    parser = argparse.ArgumentParser(description="NetworkManager VPN service for Xray")
     parser.add_argument("--bus-name", default=SERVICE_TYPE, help="D-Bus name to own")
     parser.add_argument("--debug", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -563,8 +636,8 @@ def main(argv: list[str] | None = None) -> int:
     plugin = VlessPlugin(args.bus_name)
     try:
         plugin.init(None)
-    except GLib.Error as exc:
-        LOG.error("cannot register %s on the system bus: %s", args.bus_name, exc.message)
+    except GLib.Error:
+        LOG.error("cannot register the VPN service on the system bus")
         return 1
 
     loop = GLib.MainLoop()
@@ -578,6 +651,10 @@ def main(argv: list[str] | None = None) -> int:
     for signum in (signal.SIGTERM, signal.SIGINT):
         unix_signal_add(GLib.PRIORITY_HIGH, signum, on_signal)
 
-    LOG.debug("nm-vless-service %s ready as %s", __version__, args.bus_name)
+    LOG.debug("nm-vless-service %s ready", __version__)
     loop.run()
+    # Do not leave an orphan holding the TUN after the main loop stops.
+    for child in list(_CHILDREN):
+        child.force_exit()
+        child.wait(None)
     return 0

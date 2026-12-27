@@ -4,7 +4,7 @@ VENV   ?= .venv
 PYTHON ?= /usr/bin/python3
 BIN    := $(VENV)/bin
 
-.PHONY: venv lint format typecheck test check clean
+.PHONY: venv lint format typecheck secrets test check clean
 
 venv: $(BIN)/pytest
 
@@ -27,7 +27,10 @@ typecheck: venv
 test: venv
 	$(BIN)/pytest
 
-check: lint typecheck test
+secrets:
+	$(PYTHON) -I build-aux/check_secrets.py
+
+check: secrets lint typecheck test
 
 clean:
 	rm -rf build stage .pytest_cache .mypy_cache .ruff_cache

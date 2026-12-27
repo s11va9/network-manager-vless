@@ -1,15 +1,15 @@
-# NetworkManager-vless — VLESS VPN for Linux
+# NetworkManager-vless — VLESS, Trojan and Shadowsocks for Linux
 
 [![CI](https://github.com/s11va9/network-manager-vless/actions/workflows/ci.yml/badge.svg)](https://github.com/s11va9/network-manager-vless/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/s11va9/network-manager-vless)](https://github.com/s11va9/network-manager-vless/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/s11va9/network-manager-vless/total)](https://github.com/s11va9/network-manager-vless/releases)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-A **VLESS VPN client for Ubuntu, Debian 13 and Fedora Workstation**, integrated with
+A **VPN client for Ubuntu, Debian 13 and Fedora Workstation**, integrated with
 [NetworkManager](https://networkmanager.dev/) and **GNOME Settings**, powered by
 [Xray-core](https://github.com/XTLS/Xray-core). Supports **REALITY, XTLS Vision and XHTTP**.
 
-VLESS servers become ordinary VPN connections: add them in GNOME Settings, switch them
+Servers become ordinary VPN connections. Add them in GNOME Settings, switch them
 on and off in Quick Settings next to Wi-Fi and control them with `nmcli`. Routes, DNS
 and reconnects are handled by NetworkManager like for any other VPN.
 
@@ -23,19 +23,18 @@ and reconnects are handled by NetworkManager like for any other VPN.
 
 ## Features
 
-- **GNOME Settings integration**: "VLESS (Xray)" in the Add VPN dialog, an editor for
-  every setting and "fill in from a `vless://` link". English and Russian interface.
-- VLESS over TCP (with XTLS Vision), XHTTP, WebSocket, HTTPUpgrade and gRPC; TLS and
-  REALITY.
-- Full tunnel for IPv4 and IPv6 through a TUN device, DNS inside the tunnel without
-  leaks through the physical network. The tunnel's routes win over other VPN clients'
-  default routes, and another client's local system proxy is turned off while VLESS
-  is connected, so browsers, terminals and other applications all use the tunnel.
-- Automatic restart of Xray-core if it exits while connected.
-- Subscriptions with automatic updates that keep your per-connection changes.
-- **One package**: Xray-core is included, verified against the upstream checksum.
-- Privilege separation: Xray runs as an unprivileged user with no capabilities.
-  Credentials are stored by NetworkManager and never written to logs.
+- VLESS, Trojan with TLS or REALITY and Shadowsocks AEAD including 2022. Existing
+  protected VLESS profiles keep their NetworkManager UUIDs.
+- **Xray VPN** manages subscriptions and servers. Find servers by name, address,
+  provider or protocol, star favorites and test reachability before connecting.
+- English and Russian GNOME Settings editor, file import and `vless://`, `trojan://`,
+  `ss://` links. VLESS supports TCP with Vision, XHTTP, WebSocket, HTTPUpgrade and gRPC.
+- IPv4 and IPv6 TUN, DNS priority, optional kill switch and direct IP or host exceptions.
+- One package with checksum-verified Xray running as an unprivileged user.
+  The service restarts the core up to three times after unexpected exits.
+
+> Version 0.9.0 includes [Xray-core 26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22).
+> Check the installed plugin version with `nm-vless --version`. The screenshot shows the previous editor.
 
 ## Installation
 
@@ -55,13 +54,13 @@ Open the downloaded package with your system's installer, or use the matching co
 
 ```sh
 # Ubuntu 24.04
-sudo apt install ./network-manager-vless_0.6.0+ubuntu24.04_amd64.deb
+sudo apt install ./network-manager-vless_0.9.0+ubuntu24.04_amd64.deb
 
 # Debian 13
-sudo apt install ./network-manager-vless_0.6.0+deb13_amd64.deb
+sudo apt install ./network-manager-vless_0.9.0+deb13_amd64.deb
 
 # Fedora Workstation 45 (use fc44 for Fedora 44)
-sudo dnf install ./NetworkManager-vless-0.6.0-1.fc45.x86_64.rpm
+sudo dnf install ./NetworkManager-vless-0.9.0-1.fc45.x86_64.rpm
 ```
 
 NetworkManager picks up the plugin without a reboot. If GNOME Settings was open during
@@ -83,10 +82,17 @@ connections and subscriptions are retained. No APT/DNF repository is added.
 
 ## Usage
 
+### Xray VPN
+
+Open **Xray VPN** from the app menu or run `nm-vless manage`. Paste a server link or
+HTTPS subscription and choose **Add**. Treat these links as passwords. Testing a
+server contacts external sites through a separate Xray process. An active tunnel
+indicates local NetworkManager activation. Check internet reachability separately.
+
 ### GNOME Settings
 
-1. Open **Settings → Network**, click **+** next to **VPN** and choose **VLESS (Xray)**.
-2. Paste your `vless://` link into **Import from link** and click **Fill In**, or enter
+1. Open **Settings → Network**, click **+** next to **VPN** and choose **Xray (VLESS, Trojan, Shadowsocks)**.
+2. Paste your server link into **Import from link** and click **Fill In**, or enter
    the server settings manually.
 3. Give the connection a name and click **Add**.
 
@@ -107,8 +113,10 @@ nm-vless import -                    # paste a link; it is not echoed or stored 
 nmcli connection up "My server"
 nmcli connection down "My server"
 nm-vless list                        # connections, * marks active ones
-nm-vless export "My server"          # print the vless:// link
+nm-vless export "My server"          # print the link including its secret
 nm-vless check                       # verify the installation
+nm-vless check --redact              # shortened diagnostics without private network details
+nm-vless test --redact "My server"   # omit destinations, skip exit IP lookup
 nm-vless test "My server"            # check that sites open through it (no VPN needed)
 ```
 
@@ -117,20 +125,53 @@ nm-vless test "My server"            # check that sites open through it (no VPN 
 ```sh
 nm-vless subscription add -          # paste the https:// URL
 nm-vless subscription list
+nm-vless subscription update --dry-run  # preview without writing profiles or subscription state
 nm-vless subscription update
 nm-vless subscription remove NAME    # also deletes its connections
 ```
 
-Subscriptions are updated automatically at the interval the provider requests
-(`profile-update-interval`, 6 hours by default); a timer checks every hour
-(`systemctl --user list-timers nm-vless-subscriptions.timer`). Updates add new servers,
-update changed ones (keeping the connection UUID and your settings such as autoconnect)
-and delete servers that disappeared. An active connection is never deleted, and a
-response without any usable server changes nothing. Before 0.5.0, updates on Ubuntu
-added every server again (netplan lost the mark that links a profile to its
-subscription); the first update with 0.5.0 keeps the copy you used last and deletes the
-other copies. Some providers only serve clients
-with a specific User-Agent; use `--user-agent` in that case.
+The user timer checks hourly. The provider can specify `profile-update-interval`
+from one hour to one week, default six hours. Check the timer with
+`systemctl --user status nm-vless-subscriptions.timer`.
+
+Empty or malformed snapshots leave profiles unchanged. Two complete consecutive
+updates must omit a server before pruning it. Active connections and unmarked
+profiles are protected. Use `--keep-connections` on removal to detach the profiles
+or `--user-agent` on import for providers that require it. Retry after a partial
+NetworkManager write to reconcile the profiles using their persisted markers.
+
+### Kill switch and direct connections
+
+**Off by default for both new and existing profiles.** Disconnect, edit protection in
+Xray VPN or GNOME Settings, check or clear the kill switch, save and reconnect.
+Subscriptions cannot enable the filter or supply direct exceptions.
+
+```sh
+nm-vless policy "My server" --kill-switch yes
+nm-vless policy "My server" --kill-switch no
+nm-vless policy "My server" --bypass "192.168.1.0/24,intranet.example.org"
+nm-vless policy "My server" --bypass ""
+nm-vless test --only "My server" https://example.org/
+```
+
+- One guarded session at a time. The nftables output filter affects **all users**
+  after DNS bootstrap and TUN creation, before Xray starts. Normal disconnection
+  or an initial startup failure removes it. A normal disconnect initiated by
+  NetworkManager also removes the filter, including a system-initiated disconnect.
+  This option only protects an active VPN session.
+- Protection remains across core restarts. After a terminal core failure on a
+  configured tunnel or abrupt service death, disconnect and run
+  **`sudo nm-vless unlock`**. This only removes `inet nm_vless_guard`. It is temporary
+  and does not cover forwarded traffic, other network namespaces, reboots or
+  external firewall resets.
+- Exceptions include loopback, DHCP, IPv6 neighbor discovery, the core user
+  connecting to the selected gateway and **your direct exceptions even when
+  protection is enabled**. Disabling IPv6 routing leaves IPv6 outside the tunnel.
+  The filter blocks non-exempt IPv6 while enabled.
+- Enter comma-separated IPs, canonical CIDRs or exact host names. Names are
+  resolved by the system before connecting. **All sites sharing those IPs**
+  bypass the tunnel until reconnection. New CDN addresses can use the tunnel
+  again. Subdomains are independent. Direct access requires an underlying route.
 
 ### Advanced options
 
@@ -155,22 +196,23 @@ GNOME Settings / Quick Settings / nmcli
   nm-vless-service (root) ── creates TUN device ──┐
                 │ spawns via setpriv               │ XRAY_TUN_FD
                 ▼                                  ▼
-       xray (user nm-vless, no capabilities) ──── VLESS ───► server
+       xray (user nm-vless, no capabilities) ──── protocol ───► server
 ```
 
 The service resolves the server before the tunnel exists and reports its address to
 NetworkManager as the VPN gateway; NetworkManager routes exactly that address through
 the physical interface, so Xray's own connection never loops into the tunnel. Besides
 the default route, the tunnel gets `0.0.0.0/1` and `128.0.0.0/1` (`::/1` and
-`8000::/1` for IPv6), which are more specific than any default route, so traffic uses
-VLESS even while another client's tunnel is up. To use VLESS only for its own network,
+`8000::/1` for IPv6), which win over ordinary default routes. Direct exceptions are
+subtracted when configured. More specific routes and policy rules can still take
+priority. To use this VPN only for its own network,
 turn on "Use this connection only for resources on its network" on the IPv4/IPv6 pages
 (`ipv4.never-default yes`).
 
-`nm-vless-proxy-guard.service` runs in the desktop session: while a VLESS connection
-is up and the GNOME system proxy points to a local proxy of another client (for
-example Happ's `127.0.0.1:10809`), it turns the system proxy off and turns it back on
-afterwards. Turn this off with
+If GNOME only uses loopback proxies such as Happ's `127.0.0.1:10809`,
+`nm-vless-proxy-guard.service` disables the system proxy during the VPN session
+and restores it on disconnect. Mixed local and remote settings are left intact.
+Disable this behavior with
 `systemctl --user disable --now nm-vless-proxy-guard.service`. Details are in
 [docs/architecture.md](docs/architecture.md).
 
@@ -195,9 +237,14 @@ from, without connecting the VPN:
 nm-vless test "My server" https://mail.google.com/ https://claude.ai/
 ```
 
-If some sites fail there too, the server or its hosting provider blocks them: use
-another server. If everything works in `nm-vless test` but not with the VPN
-connected, make xray log every failed connection and try again:
+Run the probe as the desktop user without `sudo`. It reports the first HTTP
+response without following redirects. A 403 also means the site responded.
+Use `nm-vless test --only "My server" https://example.org/` to skip the default
+targets and exit IP lookup.
+
+If the probe fails, compare with a second server and check DNS and certificates.
+If the probe succeeds but the active tunnel fails, enable service diagnostics and
+reconnect.
 
 ```sh
 sudo nmcli general logging domains DEFAULT,VPN_PLUGIN:DEBUG   # reconnect the VPN after this
@@ -205,7 +252,8 @@ journalctl -b -t nm-vless-service -f
 sudo nmcli general logging domains DEFAULT                    # back to normal
 ```
 
-Debug logs contain the addresses you connect to; do not post them publicly.
+The service reports only recognized categories of Xray errors. Logs can still contain
+profile names and server addresses. Redact those before sharing any logs.
 
 ### Opening a connection in Settings is slow
 
@@ -239,13 +287,18 @@ Settings.
 | `must be owned by root and not writable by others` | the xray binary or one of its directories has unsafe permissions |
 | `version 26.6.22 or newer is required` | a system-wide Xray-core is used and it is too old |
 | `xray did not start within 20 seconds` | see the `xray:` lines in the journal |
-| `running xray as root` warning | the `nm-vless` user is missing: `sudo systemd-sysusers` |
+| Xray privilege drop failed | Check `setpriv` and recreate the account with `sudo systemd-sysusers` |
 
 ## Limitations
 
-- Only VLESS; VMess, Trojan, Shadowsocks and Hysteria2 links in subscriptions are
-  skipped and reported.
-- All traffic goes through the tunnel; split routing is not supported yet.
+- VMess, Hysteria2, Shadowsocks plugins and GeoSite rules are unsupported.
+- Plain VLESS requires explicit approval in Advanced or `nm-vless import --allow-unencrypted -`.
+  Direct file import and subscriptions reject plain VLESS.
+  Unsupported XHTTP metadata such as custom headers
+  is rejected. See [settings](docs/connection-settings.md).
+- Profiles with user-managed secrets require manual review before automatic updates.
+  DNS priority −50 limits competition. Other VPNs or application DNS choices can
+  still affect routing. Inspect `nm-vless check` and `resolvectl status`.
 - `allowInsecure` (TLS without certificate verification) is intentionally rejected.
 - Encrypted provider links such as `happ://crypt…` are proprietary and cannot be read.
 - The editor needs GTK 4 (GNOME Settings); the GTK 3 `nm-connection-editor` can
@@ -253,8 +306,8 @@ Settings.
 
 ## Roadmap
 
-1. Routing rules (direct domestic traffic, geoip/geosite).
-2. Other protocols supported by Xray-core.
+1. Direct routing rules for groups of addresses and domains using GeoIP and GeoSite.
+2. Check VMess and Hysteria2 compatibility with the TUN interface.
 3. An APT repository for package updates (deferred).
 
 ## Development

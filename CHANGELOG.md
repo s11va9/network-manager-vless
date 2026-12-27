@@ -6,8 +6,40 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
+### Added
+
+- Trojan, Shadowsocks AEAD and 2022 support across the editor, CLI and subscriptions.
+- Xray VPN for GTK 4 with search, favorites, tests and subscription management.
+- Optional per-profile kill switch, IP and host exceptions, and a recovery command.
+- Preview a subscription update with `--dry-run`. Use `check --redact` and
+  `test --redact` to omit private details from support reports.
+
+### Security
+
+- Require privilege dropping. Reject incomplete updates, unapproved plain VLESS
+  and unsafe XHTTP metadata. Keep unmarked and agent-owned profiles intact.
+- Serialize subscription writes and confirm stale servers on a second update.
+- Limit redirects, redact core errors and check both IP families for DNS conflicts.
+- Protect the temporary local test proxy with a fresh password, filter old provider
+  errors and remove profile names and server addresses from service logs.
+- Package allowlisted files only. Check Git changes for accidental credentials.
+- Refuse to echo secret input if the terminal cannot hide it.
+
+### Fixed
+
+- Generate flat outbound settings for VLESS, Trojan and Shadowsocks so both VPN
+  connections and connectivity tests work with the new core without profile migration.
+- Return saved VPN credentials to GNOME's secret agent over the private helper
+  pipe so updates and connectivity tests can read existing profiles.
+- Check actual systemd-resolved routing domains when NetworkManager omits the
+  VPN's catch-all DNS domain from its summary.
+
 ### Changed
 
+- Bundle [Xray-core 26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
+  on x86-64 and ARM64. Verify the archive checksum and the installed core version.
 - Build the eight native packages in parallel on standard GitHub-hosted runners.
 - Release reuses CI artifacts for the exact tagged commit, waiting for an existing
   build or dispatching CI once if artifacts are unavailable. Branch/tag pushes no

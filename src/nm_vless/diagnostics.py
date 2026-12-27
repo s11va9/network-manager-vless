@@ -43,11 +43,14 @@ class DefaultRoute:
     metric: int
     family: int  # 4 or 6
     prefix: int = 0  # 0 or 1
+    upper: bool = False
 
     @property
     def destination(self) -> str:
         if not self.prefix:
             return "default"
+        if self.upper:
+            return "8000::/1" if self.family == 6 else "128.0.0.0/1"  # noqa: PLR2004
         return "::/1" if self.family == 6 else "0.0.0.0/1"  # noqa: PLR2004
 
     def beats(self, other: DefaultRoute) -> bool:
@@ -61,11 +64,18 @@ def is_tun_device(dev: str) -> bool:
 
 
 #: Prefixes queried for each family: the default route and the lower half of the
-#: address space, which VPNs add together with the upper half to override it.
-_QUERIES = ((4, "default", 0), (4, "0.0.0.0/1", 1), (6, "default", 0), (6, "::/1", 1))
+#: address space, plus the corresponding upper half.
+_QUERIES = (
+    (4, "default", 0),
+    (4, "0.0.0.0/1", 1),
+    (6, "default", 0),
+    (6, "::/1", 1),
+    (4, "128.0.0.0/1", 1),
+    (6, "8000::/1", 1),
+)
 
 
-def default_routes() -> list[DefaultRoute]:
+def default_routes(errors: list[str] | None = None) -> list[DefaultRoute]:
     """Default and half-default routes of the main table, from ``ip -json route``."""
     routes: list[DefaultRoute] = []
     for family, prefix_text, prefix in _QUERIES:
@@ -79,10 +89,16 @@ def default_routes() -> list[DefaultRoute]:
             ).stdout
             entries = json.loads(output or "[]")
         except (OSError, subprocess.SubprocessError, ValueError):
+            if errors is not None:
+                errors.append(f"IPv{family} route check unavailable ({prefix_text})")
             continue
         routes.extend(
             DefaultRoute(
-                dev=str(e["dev"]), metric=int(e.get("metric", 0)), family=family, prefix=prefix
+                dev=str(e["dev"]),
+                metric=int(e.get("metric", 0)),
+                family=family,
+                prefix=prefix,
+                upper=prefix_text in ("128.0.0.0/1", "8000::/1"),
             )
             for e in entries
             if e.get("dev")
@@ -117,7 +133,11 @@ def competing_tunnels(
             if r.family == family
             and r.dev not in own_devices
             and is_tun(r.dev)
-            and (all(r.beats(o) for o in own) if own else vless_up or r.prefix > 0)
+            and (
+                all(r.beats(o) for o in own if not r.prefix or not o.prefix or o.upper == r.upper)
+                if own
+                else vless_up or r.prefix > 0
+            )
         )
     return result
 
@@ -147,6 +167,12 @@ def local_proxy(settings: Mapping[str, object]) -> str | None:
     return None
 
 
+def has_remote_proxy(settings: Mapping[str, object]) -> bool:
+    """Changing GNOME's proxy mode affects all protocols together."""
+    hosts = (str(settings.get(f"{kind}.host") or "") for kind in ("https", "http", "socks", "ftp"))
+    return any(host and not _is_local(host) for host in hosts)
+
+
 _PROXY_VARS = ("https_proxy", "http_proxy", "all_proxy")
 
 
@@ -161,7 +187,10 @@ def env_local_proxies(environ: Mapping[str, str]) -> list[str]:
         if name.lower() not in _PROXY_VARS or not value.strip():
             continue
         target = value.strip()
-        host = urlsplit(target if "://" in target else f"//{target}").hostname or ""
+        try:
+            host = urlsplit(target if "://" in target else f"//{target}").hostname or ""
+        except ValueError:
+            continue
         if _is_local(host):
             names.append(name)
     return names

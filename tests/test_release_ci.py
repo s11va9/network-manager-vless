@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from release_ci import (
     GitHub,
     ReleaseError,
     Run,
+    check_metadata,
     complete_artifacts,
     newest_trusted_run,
     validate_packages,
@@ -231,4 +233,34 @@ def test_invalid_downloads_never_get_a_checksum_manifest(packages: Path, problem
         package.write_bytes(b"")
     with pytest.raises(ReleaseError):
         validate_packages(packages, "v0.7.0" if problem == "wrong_version" else TAG)
+    assert not (packages / "SHA256SUMS").exists()
+
+
+def test_read_only_run_never_dispatches() -> None:
+    api = FakeGitHub([[]])
+    with pytest.raises(ReleaseError, match="read-only"):
+        wait_for_ci(api, TAG, SHA, grace=0, allow_dispatch=False)
+    assert not api.dispatched
+
+
+@pytest.mark.parametrize("suffix", ["deb", "rpm"])
+def test_verify_package_headers(
+    packages: Path, monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    package = next(packages.glob("*." + suffix))
+    result = SimpleNamespace(stdout=package.name)
+    calls: list[list[str]] = []
+
+    def reader(command: list[str], **_kwargs: Any) -> Any:
+        calls.append(command)
+        return result
+
+    monkeypatch.setattr("release_ci.subprocess.run", reader)
+    check_metadata(package)
+    reader_path = "/usr/bin/dpkg-deb" if suffix == "deb" else "/usr/bin/rpm"
+    assert calls[0][0] == reader_path
+    assert calls[0][-1] == str(package)
+    result.stdout = "unexpected"
+    with pytest.raises(ReleaseError, match="metadata mismatch"):
+        validate_packages(packages, TAG, metadata=True)
     assert not (packages / "SHA256SUMS").exists()

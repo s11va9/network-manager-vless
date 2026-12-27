@@ -33,17 +33,19 @@ Depends:
  python3 (>= 3.11),
  python3-gi,
  gir1.2-nm-1.0,
+ gir1.2-gtk-4.0,
+ nftables,
+ iproute2,
  util-linux,
  systemd | systemd-standalone-sysusers | systemd-sysusers,
 Recommends: gnome-control-center
-Description: VLESS VPN client for NetworkManager and GNOME Settings (Xray)
- Adds VLESS connections to NetworkManager. Servers appear in GNOME Settings
- and in the Quick Settings menu like any other VPN and can be controlled with
- nmcli.
+Description: VLESS, Trojan and Shadowsocks for NetworkManager (Xray)
+ Adds VPN connections to GNOME Settings and Quick Settings. Includes a GTK 4
+ server manager and a command line interface. Works with nmcli.
  .
  Supports TCP (with XTLS Vision), XHTTP, WebSocket, HTTPUpgrade and gRPC with
- TLS or REALITY, a full tunnel for IPv4 and IPv6, import of vless:// links and
- automatically updated subscriptions.
+ TLS or REALITY, IPv4 and IPv6, automatic subscription updates, optional
+ kill switch and direct routing exceptions.
  .
  The package includes a verified build of Xray-core, which runs as an
  unprivileged user.

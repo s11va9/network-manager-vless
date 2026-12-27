@@ -5,8 +5,9 @@
 | Component | Runs as | Source | Responsibility |
 |---|---|---|---|
 | `nm-vless-service` | root, one process per active connection, started by NetworkManager | `src/nm_vless/service.py` | implements `org.freedesktop.NetworkManager.VPN.Plugin`, creates the TUN device, supervises Xray |
-| `xray` | user `nm-vless`, no capabilities | Xray-core (external) | VLESS client; reads and writes IP packets on the TUN device |
+| `xray` | user `nm-vless`, no capabilities | Xray-core (external) | VLESS, Trojan or Shadowsocks client, reads and writes IP packets on the TUN device |
 | `nm-vless` | the desktop user | `src/nm_vless/cli.py` | creates profiles from links and subscriptions through libnm |
+| `nm-vless manage` | desktop user | `src/nm_vless/manager.py` | GTK 4 browser, asynchronous CLI actions, local favorites |
 | `nm-vless-subscriptions.timer` | the desktop user (systemd `--user`) | `data/` | periodic `nm-vless subscription update` |
 | `nm-vless-proxy-guard.service` | the desktop user (systemd `--user`) | `src/nm_vless/proxyguard.py` | turns another client's local system proxy off while VLESS is connected |
 | `libnm-vpn-plugin-vless.so` | inside GNOME Settings / nmcli | `src/editor/` | `NMVpnEditorPlugin`: plugin name, import of link files, loads the editor |
@@ -14,8 +15,13 @@
 
 The pure modules `link.py` (share links), `settings.py` (profile keys) and `xray.py`
 (Xray configuration) have no GObject dependencies and are shared by the service and the
-tool. All values are validated when a `VlessServer` is constructed, so the privileged
+tool. All values are validated when a `Server` is constructed, so the privileged
 service never acts on unvalidated input.
+
+Both the VPN service and the local connectivity probe generate a single outbound
+with flat `settings`. Xray-core 26.12.22 rejects the old `vnext` and `servers`
+arrays. This change only affects the in-memory JSON passed to Xray. NetworkManager
+profiles, keyring entries and subscription files keep their existing formats.
 
 ## GNOME Settings editor
 
@@ -25,7 +31,10 @@ editor from the same directory on demand (like the OpenVPN plugin, so the base p
 also works in processes without GTK). The editor writes only the keys that apply to the
 selected transport and security, keeps keys it does not know, and never parses links
 itself: "Fill In" and "Import from file" run `nm-vless parse-link`, so the Python
-parser and its tests are the only implementation.
+parser and its tests are the only implementation. File import uses
+`--require-protection` since it has no confirmation step. Pasting a link clears any
+previous approval for plaintext. Saving the profile runs `nm-vless validate-profile`
+with its settings on standard input.
 
 ## Connection sequence
 
@@ -51,11 +60,11 @@ NetworkManager                 nm-vless-service (root)                    xray (
 `NeedSecrets` is answered by libnm itself ("no secrets needed"): the introspection data
 of `NMVpnServicePluginClass.need_secrets` declares its out-parameter as an input, so it
 cannot be overridden from Python safely. NetworkManager loads system-owned secrets before
-calling `Connect`, and `Connect` rejects a profile without `uuid` with `BadArguments`.
+calling `Connect`, and `Connect` rejects a profile without `uuid` or `password` with `BadArguments`.
 
 If Xray exits before the connection is configured, fails to report readiness within
 20 seconds or the server cannot be resolved, the service sends
-`Failure(CONNECT_FAILED)` and stops; the last Xray output line is logged. If Xray exits
+`Failure(CONNECT_FAILED)` and stops; only fixed error categories are logged. Readiness confirms local startup only. If Xray exits
 while connected, it is restarted after 2 seconds on the same TUN device with the same
 configuration, which NetworkManager does not notice; more than 3 exits within 5
 minutes are treated as a failure.
@@ -66,9 +75,11 @@ GNOME Shell (and other secret agents) run the helper named by `[GNOME] auth-dial
 whenever NetworkManager asks them for VPN secrets, for example when GNOME Settings
 opens a connection. GNOME Shell never answers such a request if the plugin has no
 helper, so each one waited for NetworkManager's 25-second timeout.
-`nm-vless-auth-dialog` reads the request and answers at once: nothing to ask when the
-user id is stored by NetworkManager (flags 0, the default), otherwise an
-external-UI description that makes GNOME Shell show its password dialog.
+`nm-vless-auth-dialog` returns only the credential supplied by the agent for the
+selected protocol through its private pipe. A saved value uses `ShouldAsk=false`.
+Missing agent-owned values can be requested interactively. The helper does not
+read connection files or the keyring itself. See [GNOME's external UI handler](https://github.com/GNOME/gnome-shell/blob/50.1/js/ui/components/networkAgent.js#L609-L631)
+and [NetworkManager GetSecrets](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Settings.Connection.html).
 
 ## Routing without loops
 
@@ -94,13 +105,17 @@ IPv4 is preferred when the server has both address families.
 - DNS servers from the profile (default Cloudflare) are pushed to NetworkManager, which
   configures them on `vless0` in systemd-resolved. Queries to them are routed through
   the tunnel like any other traffic.
-- Profiles use `ipv4.dns-priority` and `ipv6.dns-priority` −50. A negative priority
-  makes NetworkManager use only the tunnel's DNS servers while it is up (it gives the
-  tunnel the `~.` routing domain in systemd-resolved), so no query goes to the DNS
-  server of the physical network.
-- With IPv6 enabled (default), an IPv6 default route also points into the tunnel, so
-  IPv6 traffic cannot bypass the VPN. If the server has no IPv6 connectivity, IPv6
-  connections fail quickly and applications fall back to IPv4.
+- IPv4 and IPv6 DNS priorities default to −50, with the `~.` routing domain for
+  full tunnel families. Check competing priorities and the actual resolver state
+  when several VPNs coexist. See [NetworkManager DNS priority](https://networkmanager.dev/docs/api/latest/settings-ipv4.html).
+- On hosts where NetworkManager uses systemd-resolved, `nm-vless check` reads the
+  [resolver's routing domains](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.resolve1.html)
+  over the system bus without starting services or sending DNS lookups. NetworkManager
+  can omit routing-only domains from its DNS summary. The check reports missing,
+  competing or unverifiable root routes. It cannot certify browser DNS or [more
+  specific routing domains](https://www.freedesktop.org/software/systemd/man/latest/systemd-resolved.service.html).
+- IPv6 routing is enabled by default. With it disabled the ordinary host routes
+  remain in use unless blocked by the optional filter.
 - Xray sniffs the domain of each connection (TLS SNI, HTTP `Host`, QUIC) and sends it
   to the server instead of the IP address, like other Xray clients. The server then
   resolves the name itself and can apply its domain-based routing; servers that route
@@ -108,30 +123,53 @@ IPv4 is preferred when the server has both address families.
 
 ## Privilege separation
 
-NetworkManager starts VPN services as root. The service needs root for exactly one
-operation, creating the TUN device, and hands the file descriptor to Xray through
-`XRAY_TUN_FD` (supported by Xray-core since v26.6.22). Xray then runs with:
+NetworkManager starts the service as root to create the TUN and, only on request,
+install a session filter. Xray receives the device through `XRAY_TUN_FD`. The
+service requires an account with nonzero UID and GID and an executable `setpriv`.
+It passes numeric IDs, `--clear-groups --no-new-privs --inh-caps=-all` and a minimal
+environment. The process does not need network administration capabilities.
 
-- `setpriv --reuid=nm-vless --regid=nm-vless --clear-groups`
-- `--no-new-privs --inh-caps=-all --bounding-set=-all`
-- an environment containing only `PATH` and `XRAY_TUN_FD`, working directory `/`.
+## Optional output filter and split routes
 
-Xray does not need `CAP_NET_ADMIN`: NetworkManager configures addresses, routes and the
-MTU of the device.
+`routing.py` validates canonical networks and exact names. The async resolver pins
+their IPs before activation. At most 64 direct networks and 1024 generated routes per
+family are accepted. Tunnel DNS addresses cannot be excluded. When exceptions exist
+the plugin suppresses the ordinary VPN default and sends NetworkManager the remaining
+prefixes. Unmatched traffic uses existing routes. No persistent routes are written.
+
+An opt-in profile atomically creates the dedicated `inet nm_vless_guard` table with
+[nftables](https://netfilter.org/projects/nftables/manpage.html). It accepts loopback,
+the TUN interface index, DHCP and IPv6 neighbor discovery, TCP/UDP to the selected
+gateway and port for the Xray UID, and explicit exceptions. Other local output is
+dropped. An existing table blocks another guarded activation. Startup failure or
+normal disconnect releases the table. If the running core exhausts restart attempts,
+the table remains. See [recovery and scope](../README.md#kill-switch-and-direct-connections).
 
 ## Handling of secrets
 
-- The VLESS user id is a NetworkManager secret (`vpn.secrets.uuid`, flag 0), stored in
-  `/etc/NetworkManager/system-connections/` with mode 0600. `vpn.data` never contains it.
+- The VLESS ID or password is a NetworkManager secret (`uuid` or `password`, flag 0), stored in
+  a system-only connection file. Ubuntu may persist these profiles in root-only Netplan
+  files and generate keyfiles in `/run/NetworkManager/system-connections/` at runtime.
+  Treat both copies as credentials. The credential field belongs in `vpn.secrets`.
 - Xray receives its configuration on stdin; it is never written to disk.
-- `VlessServer.__repr__` hides the id and error messages never include it.
+- `Server.__repr__` hides both credential fields and error messages never include it.
 - Subscription URLs contain access tokens: they live in
   `~/.config/nm-vless/subscriptions.json` (mode 0600) and are not printed unless
-  `--show-urls` is given. Errors mention only the host name.
+  `--show-urls` is given. The timer logs fixed error categories, never raw provider
+  responses. Older stored errors are filtered before display without migrating the file.
+- The [temporary probe proxy](https://xtls.github.io/en/config/inbounds/http.html)
+  only listens on IPv4 loopback and uses a new random password for each run.
+  `test --redact` avoids the trace query and hides names, hosts and exit addresses.
+  `check --redact` hides local paths, route details, interface names and profile IDs.
+  Always review output before sharing. Explicit export and the editor pipe contain credentials.
 - The service refuses Xray binaries that are not owned by root or are writable by
   other users anywhere on their path.
 
 ## Subscriptions
+
+`nm-vless subscription update --dry-run` downloads and validates the provider response
+and computes the normal change plan without making NetworkManager writes or saving
+the subscription file. It cannot confirm removals or advance the refresh schedule.
 
 `nm-vless subscription update` downloads the URL (HTTPS only, certificate verification,
 no redirects to HTTP, 4 MiB limit), decodes base64 when needed and parses every line.
@@ -141,20 +179,19 @@ keeps and the service ignores:
 | Key | Value |
 |---|---|
 | `subscription` | subscription id |
-| `server-key` | hash of address, port, transport, path and gRPC service name |
+| `server-key` | hash of endpoint, transport, path and service name, with a protocol prefix for new protocols |
 
-Before 0.5.0 these were `NMSettingUser` keys. Ubuntu stores profiles through netplan,
-which turns the `user` setting into an invalid keyfile group ("invalid setting name
-'user.nm-vless'") and loses it, so every update added the servers again. When no
-profile carries a subscription's mark, an update adopts unmarked profiles whose name
-and server key match one of its servers (the active or most recently used copy) and
-deletes the other copies unless they are active. Once marked profiles exist, unmarked
-ones are treated as the user's own.
+Updates require ownership markers. Legacy marks are migrated, unmarked copies are
+left alone. SNI, Host, security, cipher and name help match siblings before new keys
+are allocated. User profile names, tunnel settings and UUIDs survive credential changes.
+An empty, malformed or insecure response aborts the plan. Unknown protocols are counted.
+Only two consecutive complete snapshots can retire an inactive profile.
 
-The server key excludes the user id and the name, so credential rotation or renaming
-updates the existing profile. Updates keep the profile UUID, permissions, autoconnect,
-tunnel options and IP settings. Profiles that are active are never deleted, and an
-update without any usable server is rejected instead of deleting everything.
+Downloads happen outside the per-user file lock. A revision check rejects stale
+responses after reloading the store. Initial import persists the subscription before
+applying the first NetworkManager write. Each subscription is saved with fsync and
+atomic replace. NetworkManager writes are separate operations. Retrying after a partial
+failure reconciles profiles with the same stable keys.
 
 Subscriptions can be added from the GNOME Settings editor: an `https://` URL in "Import
 from link" runs `nm-vless subscription add - --keyfile` as the desktop user, which
@@ -180,16 +217,16 @@ and LAN or container routes stay more specific. The halves are left out for a fa
 whose profile sets `never-default`, like the default route itself. `nm-vless check`
 (and the service, in the journal, when connecting) reports foreign TUN devices whose
 routes still win: half-default routes with a better metric, or any route of a family
-the VLESS tunnel does not carry.
+the VPN tunnel does not carry.
 
 System proxy: Happ, v2rayN and similar clients set the GNOME proxy to their local
 proxy, so browsers and Electron applications bypass any routing. The user service
 `nm-vless-proxy-guard.service` (`nm-vless proxy-guard`) watches NetworkManager and
-`org.gnome.system.proxy`. While a VLESS connection is activated and the proxy mode is
-`manual` with a loopback host, it saves the mode in
+`org.gnome.system.proxy`. While an Xray VPN connection is activated and the proxy mode is
+`manual` with only loopback hosts, it saves the mode in
 `$XDG_STATE_HOME/nm-vless/system-proxy-mode`, sets it to `none` and shows a desktop
 notification; if the other client sets the proxy again, it is turned off again. When
-no VLESS connection is active (or the guard stops), the saved mode is restored if the
+no Xray VPN connection is active (or the guard stops), the saved mode is restored if the
 mode is still `none`, otherwise the user's choice is kept. Remote proxies (a company
 proxy) are never touched. Applications that copied the proxy into environment
 variables of their child processes (`HTTPS_PROXY`) keep it until they are restarted;

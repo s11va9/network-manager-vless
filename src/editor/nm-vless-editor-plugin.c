@@ -125,14 +125,20 @@ import_from_file(NMVpnEditorPlugin *plugin, const char *path, GError **error)
     g_autofree char *keyfile  = NULL;
     gsize            length   = 0;
 
-    if (!g_file_get_contents(path, &contents, &length, error))
+    g_autoptr(GFile) file = g_file_new_for_path(path);
+    g_autoptr(GFileInputStream) stream = g_file_read(file, NULL, error);
+    if (!stream)
+        return NULL;
+    contents = g_malloc0(NM_VLESS_MAX_IMPORT_SIZE + 2);
+    if (!g_input_stream_read_all(G_INPUT_STREAM(stream), contents, NM_VLESS_MAX_IMPORT_SIZE + 1,
+                                 &length, NULL, error))
         return NULL;
     if (length > NM_VLESS_MAX_IMPORT_SIZE || !g_utf8_validate(contents, length, NULL)
         || !(link = nm_vless_find_link(contents))) {
         g_set_error_literal(error,
                             NM_CONNECTION_ERROR,
                             NM_CONNECTION_ERROR_FAILED,
-                            _("The file does not contain a vless:// link."));
+                            _("The file does not contain a vless:// link, trojan:// link or ss:// link."));
         return NULL;
     }
     keyfile = nm_vless_parse_link_sync(link, NULL, error);
@@ -146,12 +152,12 @@ get_property(GObject *object, guint prop_id, GValue *value, GParamSpec *pspec)
 {
     switch (prop_id) {
     case PROP_NAME:
-        g_value_set_string(value, _("VLESS (Xray)"));
+        g_value_set_string(value, _("Xray (VLESS, Trojan, Shadowsocks)"));
         break;
     case PROP_DESCRIPTION:
         g_value_set_string(value,
-                           _("Connect to VLESS servers with TLS or REALITY over TCP, XHTTP, "
-                             "WebSocket, HTTPUpgrade or gRPC."));
+                           _("Connect using VLESS, Trojan or Shadowsocks with Xray. "
+                             "Supports TLS and REALITY."));
         break;
     case PROP_SERVICE:
         g_value_set_string(value, NM_VLESS_SERVICE_TYPE);

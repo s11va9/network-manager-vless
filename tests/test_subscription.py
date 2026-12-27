@@ -63,11 +63,11 @@ def test_parse_collects_errors_and_unsupported() -> None:
         ]
     ).encode()
     parsed = parse_subscription(body)
-    assert [s.name for s in parsed.servers] == ["Reality 🇳🇱"]
+    assert [s.name for s in parsed.servers] == ["Reality 🇳🇱", "example.com:443"]
     assert parsed.title == "Мой VPN"
     assert parsed.traffic == TrafficInfo(upload=10, download=20, total=100, expire=1893456000)
-    assert dict(parsed.unsupported) == {"vmess": 1, "trojan": 1}
-    assert parsed.errors == ["line 6: unsupported transport 'kcp'", "line 7: not a link"]
+    assert dict(parsed.unsupported) == {"vmess": 1}
+    assert parsed.errors == ["line 6: invalid vless link", "line 7: not a link"]
     assert not any(TEST_UUID in error for error in parsed.errors)
 
 

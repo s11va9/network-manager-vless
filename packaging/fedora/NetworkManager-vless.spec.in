@@ -3,7 +3,7 @@
 Name:           NetworkManager-vless
 Version:        @VERSION@
 Release:        1%{?dist}
-Summary:        VLESS VPN client for NetworkManager and GNOME Settings
+Summary:        VLESS, Trojan and Shadowsocks for NetworkManager (Xray)
 License:        GPL-2.0-or-later AND MPL-2.0
 URL:            https://github.com/s11va9/network-manager-vless
 Source0:        network-manager-vless-%{version}.tar.gz
@@ -29,6 +29,8 @@ Requires:       NetworkManager-libnm >= 1.24
 Requires:       python3 >= 3.11
 Requires:       python3-gobject
 Requires:       gtk4 >= 4.6
+Requires:       nftables
+Requires:       iproute
 Requires:       util-linux
 Requires:       systemd
 Recommends:     gnome-control-center
@@ -41,9 +43,9 @@ Provides:       bundled(xray-core) = @XRAY_VERSION@
 %global __brp_strip_comment_note %{nil}
 
 %description
-VLESS VPN client integrated into NetworkManager, GNOME Settings and Quick Settings.
+VLESS, Trojan and Shadowsocks client for NetworkManager and GNOME Settings.
 Supports TLS, REALITY, XTLS Vision, XHTTP, WebSocket, HTTPUpgrade and gRPC,
-IPv4/IPv6 tunnels and HTTPS subscriptions with automatic updates.
+IPv4/IPv6 tunnels, optional kill switch and automatic subscription updates.
 Includes a verified Xray-core build that runs as an unprivileged user.
 
 %prep
@@ -91,6 +93,7 @@ systemd-sysusers %{_sysusersdir}/nm-vless.conf
 %{_libdir}/NetworkManager/libnm-gtk4-vpn-plugin-vless-editor.so
 %{_prefix}/lib/NetworkManager/VPN/nm-vless-service.name
 %{_datadir}/nm-vless/
+%{_datadir}/applications/nm-vless.desktop
 %{_datadir}/dbus-1/system.d/nm-vless-service.conf
 %{_datadir}/locale/ru/LC_MESSAGES/NetworkManager-vless.mo
 %{_sysusersdir}/nm-vless.conf

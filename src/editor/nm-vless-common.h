@@ -14,6 +14,12 @@ G_BEGIN_DECLS
  * Keys of vpn.data and vpn.secrets. They are the plugin's public interface and
  * must match src/nm_vless/settings.py; tests/test_editor.py checks this.
  */
+#define NM_VLESS_KEY_ALLOW_UNENCRYPTED  "allow-unencrypted"
+#define NM_VLESS_KEY_BYPASS             "bypass"
+#define NM_VLESS_KEY_KILL_SWITCH        "kill-switch"
+#define NM_VLESS_KEY_METHOD             "method"
+#define NM_VLESS_KEY_PASSWORD_FLAGS     "password-flags"
+#define NM_VLESS_KEY_PROTOCOL           "protocol"
 #define NM_VLESS_KEY_ADDRESS            "address"
 #define NM_VLESS_KEY_PORT               "port"
 #define NM_VLESS_KEY_ENCRYPTION         "encryption"
@@ -40,6 +46,7 @@ G_BEGIN_DECLS
 #define NM_VLESS_KEY_SUBSCRIPTION       "subscription"
 #define NM_VLESS_KEY_SERVER_KEY         "server-key"
 
+#define NM_VLESS_SECRET_PASSWORD "password"
 #define NM_VLESS_SECRET_UUID "uuid"
 
 #define NM_VLESS_FLOW_VISION   "xtls-rprx-vision"
@@ -80,7 +87,7 @@ char *nm_vless_parse_link_finish(GAsyncResult *result, GError **error);
 /* Build a new VPN connection from the output of "nm-vless parse-link". */
 NMConnection *nm_vless_connection_from_keyfile(const char *data, GError **error);
 
-/* Return the first line of @text that starts with "vless://", or NULL. */
+/* Return the first line of @text that contains a supported server link, or NULL. */
 char *nm_vless_find_link(const char *text);
 
 G_END_DECLS

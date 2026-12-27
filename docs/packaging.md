@@ -1,7 +1,7 @@
 # Native packages and distribution support
 
-Local results for the prepared release are recorded in
-[validation-0.6.0.md](validation-0.6.0.md).
+See the [0.9.0 validation report](validation-0.9.0.ru.md) for the latest local checks
+and [the 0.6.0 report](validation-0.6.0.md) for the previous release.
 
 One source tree and upstream version serve every distribution. Packaging differences
 belong in `debian/`, `packaging/fedora/` and build options, not in separate forks.
@@ -28,7 +28,7 @@ match the verified input byte for byte.
 
 These are upstream packages, not packages accepted into the official distributions.
 Xray's MPL license is included; the pinned source is available at
-<https://github.com/XTLS/Xray-core/tree/v26.7.28>.
+<https://github.com/XTLS/Xray-core/tree/v26.12.22>.
 
 ## Build locally
 
@@ -82,7 +82,8 @@ also run in the Ubuntu host CI job.
 It then installs the package with APT/DNF and runs `tests/package_smoke.py` in isolated
 Python mode. The smoke test loads the installed libnm/GTK plugins, imports a synthetic
 XHTTP link, saves it through the editor, exercises the auth helper, starts Xray's version
-command as `nm-vless` and compares Xray's checksum. Finally it removes the package and
+command as `nm-vless`, checks it against the version in `build-aux/xray.lock` and
+compares the binary with the verified download. Finally it removes the package and
 checks that the NetworkManager registration is gone.
 
 Fedora ships a user-unit preset so subscriptions and the GNOME proxy guard have the
@@ -98,24 +99,26 @@ pull-request runs and builds of other commits cannot supply release packages.
 CI artifacts are retained for seven days. If no CI run or complete unexpired set
 exists, Release allows a minute for a concurrent branch push to register, then
 dispatches CI once at the version tag and waits. A failed or cancelled CI run blocks
-publication: rerun CI, then rerun Release. No personal token is needed; the prepare
+publication: rerun CI, then rerun Release. No personal token is needed; the select
 job uses `GITHUB_TOKEN` with `actions: write` to dispatch CI, while package jobs have
 read-only permissions. CI runs are not automatically cancelled by newer commits.
 
-The publisher downloads the original CI artifacts, requires exactly the eight
-expected native package files, generates `SHA256SUMS`, and verifies the tag still
-points at the selected commit. It uploads all packages and checksums together. The
-workflow summary links the CI run that supplied the packages.
+The verification job has read-only repository permissions. It downloads the original
+CI artifacts, compares the eight filenames with the native DEB/RPM headers, generates
+`SHA256SUMS` and verifies the selected commit against the tag. Only the final
+publishing job can write a release. It checks the hashes and tag again
+without checking out or running source code. The workflow summary links the CI run
+that supplied the packages. These checks do not provide signed attestations.
 
 To exercise artifact reuse without publishing or changing an existing release:
 
 ```sh
-gh workflow run release.yml --ref main -f tag=v0.6.0 -f dry_run=true
+gh workflow run release.yml --ref main -f tag=v0.9.0 -f dry_run=true
 ```
 
 The manual workflow defaults to a dry run. Use `dry_run=false` only to publish an
-existing, unpublished version tag. A dry run can start CI if its artifacts have
-expired; it never creates or edits a GitHub Release. `packages.yml` is callable only
+existing, unpublished version tag. A dry run has read-only access. If artifacts
+have expired it requests a fresh CI run in the error message. `packages.yml` is callable only
 from CI, so it cannot accidentally be dispatched as a separate duplicate build.
 
 ## Desktop and SELinux validation
@@ -141,7 +144,7 @@ version and results before widening compatibility claims.
 README introductions name the product and relevant technologies: VLESS VPN, Linux,
 NetworkManager, GNOME, Xray, REALITY, Ubuntu, Debian and Fedora.
 `docs/github-metadata.json` holds the GitHub About description and repository topics.
-After publishing the first multi-distribution release, a maintainer authenticated with
+After publishing 0.9.0, a maintainer authenticated with
 GitHub CLI can apply them:
 
 ```sh

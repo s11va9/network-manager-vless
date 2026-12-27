@@ -18,6 +18,7 @@ import gi
 gi.require_version("NM", "1.0")
 from gi.repository import NM, GLib
 
+from nm_vless import routing
 from nm_vless.settings import TunnelOptions
 
 __all__ = [
@@ -73,11 +74,9 @@ def generic_config(
     return GLib.Variant("a{sv}", config)
 
 
-def _split_default(family: int, networks: tuple[str, ...]) -> list[NM.IPRoute]:
-    return [NM.IPRoute.new(family, network, 1, None, -1) for network in networks]
-
-
-def ip4_config(options: TunnelOptions, *, split_default: bool = True) -> GLib.Variant:
+def ip4_config(
+    options: TunnelOptions, *, split_default: bool = True, bypass: tuple[routing.Network, ...] = ()
+) -> GLib.Variant:
     """Return the ``Ip4Config`` dictionary: tunnel address, DNS and default route.
 
     With *split_default* the tunnel also gets :data:`SPLIT_DEFAULT4`; leave it out
@@ -89,16 +88,24 @@ def ip4_config(options: TunnelOptions, *, split_default: bool = True) -> GLib.Va
         NM.VPN_PLUGIN_IP4_CONFIG_DNS: GLib.Variant(
             "au", [ip4_to_u32(address) for address in options.dns]
         ),
-        NM.VPN_PLUGIN_IP4_CONFIG_NEVER_DEFAULT: GLib.Variant("b", False),
+        NM.VPN_PLUGIN_IP4_CONFIG_NEVER_DEFAULT: GLib.Variant(
+            "b", bool(bypass) or not split_default
+        ),
     }
     if split_default:
+        config[NM.VPN_PLUGIN_IP4_CONFIG_DOMAINS] = GLib.Variant("as", ["~."])
         config[NM.VPN_PLUGIN_IP4_CONFIG_ROUTES] = NM.utils_ip4_routes_to_variant(
-            _split_default(socket.AF_INET, SPLIT_DEFAULT4)
+            [
+                NM.IPRoute.new(socket.AF_INET, str(r.network_address), r.prefixlen, None, -1)
+                for r in routing.tunnel_routes(4, bypass)
+            ]
         )
     return GLib.Variant("a{sv}", config)
 
 
-def ip6_config(options: TunnelOptions, *, split_default: bool = True) -> GLib.Variant:
+def ip6_config(
+    options: TunnelOptions, *, split_default: bool = True, bypass: tuple[routing.Network, ...] = ()
+) -> GLib.Variant:
     """Return the ``Ip6Config`` dictionary, like :func:`ip4_config`."""
     config = {
         NM.VPN_PLUGIN_IP6_CONFIG_ADDRESS: _ip6_bytes(TUN_ADDRESS6.ip),
@@ -106,10 +113,16 @@ def ip6_config(options: TunnelOptions, *, split_default: bool = True) -> GLib.Va
         NM.VPN_PLUGIN_IP6_CONFIG_DNS: GLib.Variant(
             "aay", [address.packed for address in options.dns6]
         ),
-        NM.VPN_PLUGIN_IP6_CONFIG_NEVER_DEFAULT: GLib.Variant("b", False),
+        NM.VPN_PLUGIN_IP6_CONFIG_NEVER_DEFAULT: GLib.Variant(
+            "b", bool(bypass) or not split_default
+        ),
     }
     if split_default:
+        config[NM.VPN_PLUGIN_IP6_CONFIG_DOMAINS] = GLib.Variant("as", ["~."])
         config[NM.VPN_PLUGIN_IP6_CONFIG_ROUTES] = NM.utils_ip6_routes_to_variant(
-            _split_default(socket.AF_INET6, SPLIT_DEFAULT6)
+            [
+                NM.IPRoute.new(socket.AF_INET6, str(r.network_address), r.prefixlen, None, -1)
+                for r in routing.tunnel_routes(6, bypass)
+            ]
         )
     return GLib.Variant("a{sv}", config)
