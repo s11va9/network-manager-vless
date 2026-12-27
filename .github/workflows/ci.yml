@@ -28,7 +28,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get build-dep -y .
-          sudo apt-get install --no-install-recommends -y python3-venv libgtk-4-bin dbus nftables openssl
+          sudo apt-get install --no-install-recommends -y python3-venv libgtk-4-bin \
+            dbus gsettings-desktop-schemas nftables openssl iproute2 apparmor
 
       - name: Lint and type check
         run: make lint typecheck
@@ -41,14 +42,45 @@ jobs:
       - name: Test (editor on a headless Broadway display, pinned Xray-core)
         run: |
           build-aux/fetch-xray.sh amd64 "$RUNNER_TEMP/xray"
+          # Ubuntu 24.04 restricts unprivileged user namespaces. If needed, allow
+          # them only for a private copy of unshare on this disposable runner.
+          profile="$RUNNER_TEMP/nm-vless-ci-unshare"
+          cleanup() {
+            if [[ -n ${display_pid:-} ]]; then kill "$display_pid" 2>/dev/null || true; fi
+            if [[ -n ${profile_loaded:-} ]]; then sudo apparmor_parser -R -K "$profile"; fi
+          }
+          trap cleanup EXIT
+          if [[ ! -c /dev/net/tun ]]; then sudo modprobe tun; fi
+          test -c /dev/net/tun
+          if ! unshare --user --map-root-user --net ip tuntap show; then
+            test_bin=$(mktemp -d "$RUNNER_TEMP/netns.XXXXXXXX")
+            install -m 0755 /usr/bin/unshare "$test_bin/unshare"
+            cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          profile nm-vless-ci-unshare "$test_bin/unshare" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -a -K "$profile"
+            profile_loaded=1
+            export PATH="$test_bin:$PATH"
+          fi
+          unshare --user --map-root-user --net /usr/sbin/nft list tables
           XDG_RUNTIME_DIR=$(mktemp -d)
           export XDG_RUNTIME_DIR GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
           export NM_VLESS_REQUIRE_EDITOR=1 NM_VLESS_BUILD_DIR="$PWD/build"
           export NM_VLESS_TEST_XRAY="$RUNNER_TEMP/xray/xray"
           gtk4-broadwayd --address 127.0.0.1 :5 &
           display_pid=$!
-          trap 'kill "$display_pid" 2>/dev/null || true' EXIT
-          .venv/bin/pytest -ra
+          .venv/bin/pytest -ra --junitxml="$RUNNER_TEMP/pytest.xml"
+          python3 -I - "$RUNNER_TEMP/pytest.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          skipped = ET.parse(sys.argv[1]).findall(".//testcase/skipped")
+          if skipped:
+              sys.exit(f"Full CI requires all tests to run, but {len(skipped)} were skipped")
+          PY
 
       - name: Staged install
         run: |

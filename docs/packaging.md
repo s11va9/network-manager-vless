@@ -76,8 +76,9 @@ They do not use the maintainer's workstation. Local container checks remain sequ
 
 For each target, `ci-package.sh` installs dependencies, requires a working headless
 Broadway display and builds the package with pytest against native libraries and the
-pinned Xray. Container restrictions may skip nested network-namespace tests; those
-also run in the Ubuntu host CI job.
+pinned Xray. Containers can lack nested network namespaces. The main Ubuntu CI
+job requires a complete pytest run, including TUN, D-Bus, the nftables kill switch
+and GNOME proxy settings. Any skip in that job blocks the package matrix.
 
 It then installs the package with APT/DNF and runs `tests/package_smoke.py` in isolated
 Python mode. The smoke test loads the installed libnm/GTK plugins, imports a synthetic

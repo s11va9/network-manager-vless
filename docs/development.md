@@ -4,7 +4,7 @@
 
 ```sh
 sudo apt build-dep ./                 # build dependencies from debian/control
-sudo apt install python3-venv libgtk-4-bin openssl nftables dbus iproute2
+sudo apt install python3-venv libgtk-4-bin openssl nftables dbus iproute2 gsettings-desktop-schemas
 make venv                             # .venv with --system-site-packages, plus dev tools
 make check                            # ruff, ruff format --check, mypy --strict, pytest
 ```
@@ -76,8 +76,11 @@ kill "$display_pid"
   direct UDP blocking before, during and after recovery on the same TUN.
 
 Both CI paths set `NM_VLESS_REQUIRE_EDITOR=1` to fail on a missing editor build
-or display. Some local tests skip when the editor, display, user namespaces, nftables,
-OpenSSL, Xray or `dbus-run-session` are unavailable. Check the skip summary.
+or display. The main Ubuntu CI job also installs GNOME's proxy schemas and fails
+if the pytest report contains any skipped test. On Ubuntu 24.04 runners that
+restrict user namespaces, a temporary AppArmor profile permits them for a private
+copy of `unshare`. The job removes that profile on exit. Local runs and package
+containers may skip tests if prerequisites are missing. Check the skip summary.
 
 ## Layout
 
