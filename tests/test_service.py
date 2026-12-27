@@ -32,7 +32,7 @@ def _netns_available() -> bool:
     return probe.returncode == 0
 
 
-pytestmark = pytest.mark.skipif(
+needs_netns = pytest.mark.skipif(
     not _netns_available(), reason="unprivileged network namespaces are not available"
 )
 
@@ -57,6 +57,7 @@ def _run_session(xray_binary: Path, watch: int = 0) -> tuple[dict[str, Any], str
     return json.loads(completed.stdout.strip().splitlines()[-1]), completed.stderr
 
 
+@needs_netns
 def test_failure_is_reported_with_xray_message(tmp_path: Path) -> None:
     fake = tmp_path / "xray"
     fake.write_text('#!/bin/sh\necho "Failed to start: main: bad config"\nexit 23\n')
@@ -73,6 +74,7 @@ def test_failure_is_reported_with_xray_message(tmp_path: Path) -> None:
 _XRAY = os.environ.get("NM_VLESS_TEST_XRAY") or shutil.which("xray")
 
 
+@needs_netns
 @pytest.mark.skipif(_XRAY is None, reason="set NM_VLESS_TEST_XRAY to run xray with a TUN device")
 def test_xray_accepts_tun_fd_and_cleans_up() -> None:
     assert _XRAY is not None
@@ -92,6 +94,7 @@ def test_xray_accepts_tun_fd_and_cleans_up() -> None:
     )
 
 
+@needs_netns
 @pytest.mark.skipif(
     _XRAY is None or shutil.which("dbus-run-session") is None,
     reason="needs dbus-run-session and NM_VLESS_TEST_XRAY",
@@ -100,18 +103,24 @@ def test_dbus_protocol_as_used_by_network_manager() -> None:
     """NeedSecrets, rejected Connect, Connect with signals and Disconnect over D-Bus."""
     assert _XRAY is not None
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    script = (
-        f"ip link set lo up && dbus-run-session -- {sys.executable} "
-        f"{ROOT / 'tests' / 'dbus_session.py'} {_XRAY}"
-    )
     completed = subprocess.run(
-        [*UNSHARE, "sh", "-c", script],
+        [
+            *UNSHARE,
+            "sh",
+            "-c",
+            'ip link set lo up && exec dbus-run-session -- "$@"',
+            "sh",
+            sys.executable,
+            str(ROOT / "tests" / "dbus_session.py"),
+            _XRAY,
+        ],
         capture_output=True,
         text=True,
         env=env,
         timeout=120,
-        check=True,
+        check=False,
     )
+    assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout.strip().splitlines()[-1])
 
     # need_secrets is not overridden (see VlessPlugin): libnm answers "none needed".
@@ -150,6 +159,7 @@ def test_privilege_drop_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
         assert option in prefix
 
 
+@needs_netns
 def test_privilege_drop_works_with_network_manager_capabilities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -202,6 +212,7 @@ def _crashing_xray(tmp_path: Path, crashes: int) -> Path:
     return fake
 
 
+@needs_netns
 def test_xray_is_restarted_after_crashes(tmp_path: Path) -> None:
     result, log = _run_session(_crashing_xray(tmp_path, crashes=2), watch=6)
 
@@ -214,6 +225,7 @@ def test_xray_is_restarted_after_crashes(tmp_path: Path) -> None:
     assert (tmp_path / "count").read_text().strip() == "3"
 
 
+@needs_netns
 def test_crash_loop_fails_the_connection(tmp_path: Path) -> None:
     result, log = _run_session(_crashing_xray(tmp_path, crashes=100), watch=15)
 

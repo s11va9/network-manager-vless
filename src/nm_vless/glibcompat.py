@@ -23,6 +23,9 @@ else:
 
 def unix_signal_add(priority: int, signum: int, handler: Callable[[], bool]) -> int:
     """Watch a Unix signal without using deprecated aliases on newer GLib."""
-    if GLibUnix is not None:
-        return int(GLibUnix.signal_add(priority, signum, handler))
-    return int(GLib.unix_signal_add(priority, signum, handler))
+    # Ubuntu 24.04 exposes GLibUnix, but only has signal_add_full. Look up
+    # older aliases lazily because accessing them can itself emit a warning.
+    register = getattr(GLibUnix, "signal_add", None) or getattr(GLibUnix, "signal_add_full", None)
+    if register is None:
+        register = GLib.unix_signal_add
+    return int(register(priority, signum, handler))

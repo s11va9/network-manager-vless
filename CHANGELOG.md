@@ -29,6 +29,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Fix startup of the VPN service and proxy guard on Ubuntu 24.04, where
+  GLibUnix provides only the full signal registration API.
 - Generate flat outbound settings for VLESS, Trojan and Shadowsocks so both VPN
   connections and connectivity tests work with the new core without profile migration.
 - Return saved VPN credentials to GNOME's secret agent over the private helper
